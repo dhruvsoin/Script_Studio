@@ -22,9 +22,9 @@
         <div class="navbar-right">
             <span id="nav-profile-greeting" class="profile-greeting hidden"></span>
             <ul class="navbar-links">
-                <li><a href="#" id="nav-create" class="active" onclick="showGenerator(); return false;">Create</a></li>
-                <li><a href="#" id="nav-history" onclick="showHistory(); return false;">History</a></li>
-                <li id="nav-signout-wrapper" class="hidden"><a href="#" id="nav-signout" onclick="handleSignOut(); return false;">Sign Out</a></li>
+                <li><a href="#" id="nav-create" class="active">Create</a></li>
+                <li><a href="#" id="nav-history">History</a></li>
+                <li id="nav-signout-wrapper" class="hidden"><a href="#" id="nav-signout">Sign Out</a></li>
             </ul>
         </div>
     </nav>
@@ -36,12 +36,12 @@
             <p class="auth-subtitle">Sign in to keep building your creator packs.</p>
 
             <div class="auth-tabs">
-                <button id="tab-login" class="auth-tab active" onclick="switchAuthTab('login')">Sign In</button>
-                <button id="tab-register" class="auth-tab" onclick="switchAuthTab('register')">Sign Up</button>
+                <button id="tab-login" class="auth-tab active">Sign In</button>
+                <button id="tab-register" class="auth-tab">Sign Up</button>
             </div>
 
             <!-- Login Form -->
-            <form id="login-form" onsubmit="handleAuthSubmit(event, 'login')">
+            <form id="login-form">
                 <div class="form-group">
                     <input type="email" id="login-email" placeholder="Email address" required autocomplete="email">
                 </div>
@@ -52,7 +52,7 @@
             </form>
 
             <!-- Register Form -->
-            <form id="register-form" class="hidden" onsubmit="handleAuthSubmit(event, 'register')">
+            <form id="register-form" class="hidden">
                 <div class="form-group">
                     <input type="email" id="register-email" placeholder="Email address" required autocomplete="email">
                 </div>
@@ -73,7 +73,7 @@
             <h2 class="auth-title">Your Profile.</h2>
             <p class="auth-subtitle">Tell us who you are — we'll tune the output to your niche.</p>
 
-            <form id="profile-form" onsubmit="handleProfileSubmit(event)">
+            <form id="profile-form">
                 <div class="form-group">
                     <input type="text" id="profile-fullname" placeholder="Your name" required autocomplete="name">
                 </div>
@@ -118,14 +118,14 @@
         <div class="vibe-section">
             <p class="vibe-label">Select your vibe</p>
             <div class="vibe-grid" id="vibe-grid">
-                <button class="vibe-pill" data-vibe="Funny" onclick="toggleVibe(this)">Funny</button>
-                <button class="vibe-pill" data-vibe="Lowkey" onclick="toggleVibe(this)">Lowkey</button>
-                <button class="vibe-pill" data-vibe="Raw Honest" onclick="toggleVibe(this)">Raw Honest</button>
-                <button class="vibe-pill" data-vibe="Motivational" onclick="toggleVibe(this)">Motivational</button>
-                <button class="vibe-pill" data-vibe="Aesthetic" onclick="toggleVibe(this)">Aesthetic</button>
-                <button class="vibe-pill" data-vibe="Sarcastic" onclick="toggleVibe(this)">Sarcastic</button>
-                <button class="vibe-pill" data-vibe="Soft Girl" onclick="toggleVibe(this)">Soft Girl</button>
-                <button class="vibe-pill" data-vibe="Unbothered" onclick="toggleVibe(this)">Unbothered</button>
+                <button class="vibe-pill" data-vibe="Funny">Funny</button>
+                <button class="vibe-pill" data-vibe="Lowkey">Lowkey</button>
+                <button class="vibe-pill" data-vibe="Raw Honest">Raw Honest</button>
+                <button class="vibe-pill" data-vibe="Motivational">Motivational</button>
+                <button class="vibe-pill" data-vibe="Aesthetic">Aesthetic</button>
+                <button class="vibe-pill" data-vibe="Sarcastic">Sarcastic</button>
+                <button class="vibe-pill" data-vibe="Soft Girl">Soft Girl</button>
+                <button class="vibe-pill" data-vibe="Unbothered">Unbothered</button>
             </div>
             <div class="custom-vibe-wrapper">
                 <input
@@ -133,7 +133,6 @@
                     id="custom-vibe-input"
                     class="custom-vibe-input"
                     placeholder="Custom vibe — e.g. Space Cowboy, Cyberpunk, Cinematic"
-                    oninput="updateGenerateButton()"
                     maxlength="50"
                 >
             </div>
@@ -141,7 +140,7 @@
 
         <!-- Generate Button -->
         <div class="generate-wrapper">
-            <button id="generate-btn" class="generate-btn" disabled onclick="handleGenerate()">
+            <button id="generate-btn" class="generate-btn" disabled>
                 <span>Generate Creator Pack →</span>
             </button>
             <div id="loading-bar" class="loading-bar">

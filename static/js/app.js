@@ -976,6 +976,71 @@ function formatDate(dateStr) {
 // ─── Init ─────────────────────────────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', async () => {
+    // Register Navigation Event Listeners
+    const $navCreate = document.getElementById('nav-create');
+    const $navHistory = document.getElementById('nav-history');
+    const $navSignout = document.getElementById('nav-signout');
+
+    if ($navCreate) {
+        $navCreate.addEventListener('click', (e) => {
+            e.preventDefault();
+            showGenerator();
+        });
+    }
+    if ($navHistory) {
+        $navHistory.addEventListener('click', (e) => {
+            e.preventDefault();
+            showHistory();
+        });
+    }
+    if ($navSignout) {
+        $navSignout.addEventListener('click', (e) => {
+            e.preventDefault();
+            handleSignOut();
+        });
+    }
+
+    // Register Auth Tabs Event Listeners
+    const $tabLogin = document.getElementById('tab-login');
+    const $tabRegister = document.getElementById('tab-register');
+
+    if ($tabLogin) {
+        $tabLogin.addEventListener('click', () => switchAuthTab('login'));
+    }
+    if ($tabRegister) {
+        $tabRegister.addEventListener('click', () => switchAuthTab('register'));
+    }
+
+    // Register Vibe Pills Click Listeners
+    document.querySelectorAll('.vibe-pill').forEach(pill => {
+        pill.addEventListener('click', () => toggleVibe(pill));
+    });
+
+    // Register Input Listeners
+    if ($customVibeInput) {
+        $customVibeInput.addEventListener('input', () => updateGenerateButton());
+    }
+    if ($scriptInput) {
+        $scriptInput.addEventListener('input', () => updateGenerateButton());
+    }
+
+    // Register Generate Button Click Listener
+    if ($generateBtn) {
+        $generateBtn.addEventListener('click', () => handleGenerate());
+    }
+
+    // Register Form Submit Event Listeners
+    if ($loginForm) {
+        $loginForm.addEventListener('submit', (e) => handleAuthSubmit(e, 'login'));
+    }
+    if ($registerForm) {
+        $registerForm.addEventListener('submit', (e) => handleAuthSubmit(e, 'register'));
+    }
+    const $profileForm = document.getElementById('profile-form');
+    if ($profileForm) {
+        $profileForm.addEventListener('submit', (e) => handleProfileSubmit(e));
+    }
+
     loadVibes();
     updateGenerateButton();
     await initAuth();
