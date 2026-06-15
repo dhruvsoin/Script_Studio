@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Script Studio — AI Reel Copilot</title>
+    <meta name="description" content="Paste your rough script, pick your vibe, and get a complete production-ready creator pack in seconds.">
+
+    <!-- Google Fonts: DM Serif Display + Space Mono + DM Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Space+Mono:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&display=swap" rel="stylesheet">
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+    <!-- ─── Navigation ─────────────────────────────────────────────────── -->
+    <nav class="navbar">
+        <span class="navbar-brand">Script Studio</span>
+        <div class="navbar-right">
+            <span id="nav-profile-greeting" class="profile-greeting hidden"></span>
+            <ul class="navbar-links">
+                <li><a href="#" id="nav-create" class="active" onclick="showGenerator(); return false;">Create</a></li>
+                <li><a href="#" id="nav-history" onclick="showHistory(); return false;">History</a></li>
+                <li id="nav-signout-wrapper" class="hidden"><a href="#" id="nav-signout" onclick="handleSignOut(); return false;">Sign Out</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- ─── Auth View ──────────────────────────────────────────────────── -->
+    <section id="auth-view" class="container hidden">
+        <div class="auth-card">
+            <h2 class="auth-title">Welcome.</h2>
+            <p class="auth-subtitle">Sign in to keep building your creator packs.</p>
+
+            <div class="auth-tabs">
+                <button id="tab-login" class="auth-tab active" onclick="switchAuthTab('login')">Sign In</button>
+                <button id="tab-register" class="auth-tab" onclick="switchAuthTab('register')">Sign Up</button>
+            </div>
+
+            <!-- Login Form -->
+            <form id="login-form" onsubmit="handleAuthSubmit(event, 'login')">
+                <div class="form-group">
+                    <input type="email" id="login-email" placeholder="Email address" required autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <input type="password" id="login-password" placeholder="Password" required autocomplete="current-password">
+                </div>
+                <button type="submit" class="auth-btn"><span>Sign In →</span></button>
+            </form>
+
+            <!-- Register Form -->
+            <form id="register-form" class="hidden" onsubmit="handleAuthSubmit(event, 'register')">
+                <div class="form-group">
+                    <input type="email" id="register-email" placeholder="Email address" required autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <input type="password" id="register-password" placeholder="Password (min. 6 chars)" minlength="6" required autocomplete="new-password">
+                </div>
+                <button type="submit" class="auth-btn"><span>Create Account →</span></button>
+            </form>
+
+            <div id="auth-error" class="auth-error-msg"></div>
+            <div id="auth-success" class="auth-success-msg"></div>
+        </div>
+    </section>
+
+    <!-- ─── Profile Setup View ─────────────────────────────────────────── -->
+    <section id="profile-setup-view" class="container hidden">
+        <div class="auth-card">
+            <h2 class="auth-title">Your Profile.</h2>
+            <p class="auth-subtitle">Tell us who you are — we'll tune the output to your niche.</p>
+
+            <form id="profile-form" onsubmit="handleProfileSubmit(event)">
+                <div class="form-group">
+                    <input type="text" id="profile-fullname" placeholder="Your name" required autocomplete="name">
+                </div>
+                <div class="form-group">
+                    <select id="profile-role" class="form-select" required>
+                        <option value="" disabled selected>Industry / Role</option>
+                        <option value="Content Creator">Content Creator</option>
+                        <option value="Real Estate Agent">Real Estate Agent</option>
+                        <option value="Fitness Coach">Fitness Coach / Personal Trainer</option>
+                        <option value="Lawyer">Lawyer / Legal Advisor</option>
+                        <option value="Educator / Teacher">Educator / Teacher</option>
+                        <option value="Marketing Agency">Marketing Agency / SMMA</option>
+                        <option value="Business Owner">Business Owner / Entrepreneur</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <button type="submit" class="auth-btn"><span>Save &amp; Continue →</span></button>
+            </form>
+            <div id="profile-error" class="auth-error-msg"></div>
+        </div>
+    </section>
+
+    <!-- ─── Generator View ─────────────────────────────────────────────── -->
+    <section id="generator-view" class="container">
+
+        <div class="header">
+            <h1>Rough<br><em>Idea.</em><br><span class="accent-word">Viral</span><br>Pack.</h1>
+            <p class="tagline">Paste your script. Pick a vibe. Get hook, shots, captions &amp; hashtags — the whole pack.</p>
+        </div>
+
+        <!-- Script Input -->
+        <div class="script-input-wrapper">
+            <textarea
+                id="script-input"
+                class="script-input"
+                placeholder="morning routine but chaotic — spill coffee, late for work, existential crisis in the shower..."
+                oninput="updateGenerateButton()"
+            ></textarea>
+        </div>
+
+        <!-- Vibe Selector -->
+        <div class="vibe-section">
+            <p class="vibe-label">Select your vibe</p>
+            <div class="vibe-grid" id="vibe-grid">
+                <button class="vibe-pill" data-vibe="Funny" onclick="toggleVibe(this)">Funny</button>
+                <button class="vibe-pill" data-vibe="Lowkey" onclick="toggleVibe(this)">Lowkey</button>
+                <button class="vibe-pill" data-vibe="Raw Honest" onclick="toggleVibe(this)">Raw Honest</button>
+                <button class="vibe-pill" data-vibe="Motivational" onclick="toggleVibe(this)">Motivational</button>
+                <button class="vibe-pill" data-vibe="Aesthetic" onclick="toggleVibe(this)">Aesthetic</button>
+                <button class="vibe-pill" data-vibe="Sarcastic" onclick="toggleVibe(this)">Sarcastic</button>
+                <button class="vibe-pill" data-vibe="Soft Girl" onclick="toggleVibe(this)">Soft Girl</button>
+                <button class="vibe-pill" data-vibe="Unbothered" onclick="toggleVibe(this)">Unbothered</button>
+            </div>
+            <div class="custom-vibe-wrapper">
+                <input
+                    type="text"
+                    id="custom-vibe-input"
+                    class="custom-vibe-input"
+                    placeholder="Custom vibe — e.g. Space Cowboy, Cyberpunk, Cinematic"
+                    oninput="updateGenerateButton()"
+                    maxlength="50"
+                >
+            </div>
+        </div>
+
+        <!-- Generate Button -->
+        <div class="generate-wrapper">
+            <button id="generate-btn" class="generate-btn" disabled onclick="handleGenerate()">
+                <span>Generate Creator Pack →</span>
+            </button>
+            <div id="loading-bar" class="loading-bar">
+                <div class="loading-bar-inner"></div>
+            </div>
+            <div id="error-msg" class="error-msg"></div>
+        </div>
+
+        <!-- Output Area -->
+        <div id="output-area" class="output-area"></div>
+
+    </section>
+
+    <!-- ─── History View ───────────────────────────────────────────────── -->
+    <section id="history-view" class="container hidden">
+        <div class="history-header">
+            <h2>Your Scripts.</h2>
+        </div>
+        <div id="history-content"></div>
+    </section>
+
+    <!-- ─── Scripts ───────────────────────────────────────────────────── -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/app.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,982 @@
+/**
+ * app.js — Frontend logic for Script Studio.
+ *
+ * Handles: authentication state, dynamic views (Auth vs Profile vs Generator vs History),
+ * onboarding profile setup, custom vibe selector, typewriter stream rendering,
+ * section-by-section regeneration, clipboard copy, delete project, and history navigation.
+ */
+
+// ─── State ────────────────────────────────────────────────────────────────────
+
+const selectedVibes = new Set();
+let isGenerating = false;
+
+let supabaseClient = null;
+let isAuthEnabled = false;
+
+
+// ─── DOM References ───────────────────────────────────────────────────────────
+
+const $scriptInput    = document.getElementById('script-input');
+const $generateBtn    = document.getElementById('generate-btn');
+const $loadingBar     = document.getElementById('loading-bar');
+const $errorMsg       = document.getElementById('error-msg');
+const $outputArea     = document.getElementById('output-area');
+const $generatorView  = document.getElementById('generator-view');
+const $historyView    = document.getElementById('history-view');
+const $historyContent = document.getElementById('history-content');
+const $navCreate      = document.getElementById('nav-create');
+const $navHistory     = document.getElementById('nav-history');
+
+// Auth DOM
+const $authView       = document.getElementById('auth-view');
+const $loginForm      = document.getElementById('login-form');
+const $registerForm   = document.getElementById('register-form');
+const $authError      = document.getElementById('auth-error');
+const $authSuccess    = document.getElementById('auth-success');
+const $tabLogin       = document.getElementById('tab-login');
+const $tabRegister    = document.getElementById('tab-register');
+const $navSignoutWrapper = document.getElementById('nav-signout-wrapper');
+
+// Profile Onboarding DOM
+const $profileSetupView = document.getElementById('profile-setup-view');
+const $profileForm      = document.getElementById('profile-form');
+const $profileFullName  = document.getElementById('profile-fullname');
+const $profileRole      = document.getElementById('profile-role');
+const $profileError     = document.getElementById('profile-error');
+const $navProfileGreeting = document.getElementById('nav-profile-greeting');
+
+// Custom Vibes DOM
+const $customVibeInput  = document.getElementById('custom-vibe-input');
+
+
+// ─── API Wrapper ──────────────────────────────────────────────────────────────
+
+/**
+ * Custom fetch wrapper that automatically appends the Supabase JWT token 
+ * to the Authorization header if auth is active.
+ */
+async function apiFetch(url, options = {}, isRetry = false) {
+    if (isAuthEnabled && supabaseClient) {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        if (session) {
+            if (!options.headers) {
+                options.headers = {};
+            }
+            options.headers['Authorization'] = `Bearer ${session.access_token}`;
+        }
+    }
+    const response = await fetch(url, options);
+
+    // Intercept 401 Unauthorized responses to attempt automatic token refresh
+    if (response.status === 401 && isAuthEnabled && supabaseClient && !isRetry) {
+        console.warn("API returned 401. Attempting to refresh Supabase session...");
+        try {
+            const { data: { session: newSession }, error } = await supabaseClient.auth.refreshSession();
+            if (newSession && !error) {
+                console.log("Session refreshed successfully. Retrying request...");
+                if (!options.headers) {
+                    options.headers = {};
+                }
+                options.headers['Authorization'] = `Bearer ${newSession.access_token}`;
+                return apiFetch(url, options, true);
+            } else {
+                throw new Error(error ? error.message : "Failed to refresh session");
+            }
+        } catch (refreshErr) {
+            console.error("Session refresh failed, signing out:", refreshErr);
+            await supabaseClient.auth.signOut();
+            showAuthScreen();
+            throw new Error("Session expired. Please log in again.");
+        }
+    }
+    return response;
+}
+
+
+// ─── Authentication & Onboarding Flow ─────────────────────────────────────────
+
+async function initAuth() {
+    try {
+        const response = await fetch('/config');
+        const config = await response.json();
+        isAuthEnabled = config.auth_enabled;
+
+        if (isAuthEnabled) {
+            // Initialize Supabase Client
+            supabaseClient = supabase.createClient(config.supabase_url, config.supabase_anon_key);
+
+            // Listen to auth state updates (fires immediately on subscribe with INITIAL_SESSION)
+            supabaseClient.auth.onAuthStateChange(async (event, session) => {
+                if (session) {
+                    $authView.classList.add('hidden');
+                    $navSignoutWrapper.classList.remove('hidden');
+                    await checkProfile();
+                } else {
+                    $navProfileGreeting.classList.add('hidden');
+                    showAuthScreen();
+                }
+            });
+        } else {
+            // Local Mode — disable auth and profile setups
+            $authView.classList.add('hidden');
+            $profileSetupView.classList.add('hidden');
+            $navSignoutWrapper.classList.add('hidden');
+            $navProfileGreeting.classList.add('hidden');
+            showGenerator();
+        }
+    } catch (err) {
+        console.error("Failed to load auth config. Falling back to Local Mode:", err);
+        $authView.classList.add('hidden');
+        $profileSetupView.classList.add('hidden');
+        $navSignoutWrapper.classList.add('hidden');
+        $navProfileGreeting.classList.add('hidden');
+        showGenerator();
+    }
+}
+
+async function checkProfile() {
+    try {
+        const response = await apiFetch('/profile');
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || `Server error: ${response.status}`);
+        }
+        const data = await response.json();
+
+        if (data.profile_exists) {
+            $profileSetupView.classList.add('hidden');
+            $navProfileGreeting.textContent = `Hey, ${data.full_name}`;
+            $navProfileGreeting.classList.remove('hidden');
+            showGenerator();
+        } else {
+            // Block and show onboarding profile setup
+            showProfileSetupScreen();
+        }
+    } catch (err) {
+        console.error("Failed to retrieve profile: ", err);
+        // If auth is enabled, ensure we don't proceed to generator if we are logged out
+        if (isAuthEnabled && supabaseClient) {
+            const { data: { session } } = await supabaseClient.auth.getSession();
+            if (!session) {
+                showAuthScreen();
+                return;
+            }
+        }
+        showGenerator();
+    }
+}
+
+function showAuthScreen() {
+    $generatorView.classList.add('hidden');
+    $historyView.classList.add('hidden');
+    $profileSetupView.classList.add('hidden');
+    $authView.classList.remove('hidden');
+    $navSignoutWrapper.classList.add('hidden');
+    
+    // Hide navigation options when logged out
+    $navCreate.parentElement.classList.add('hidden');
+    $navHistory.parentElement.classList.add('hidden');
+}
+
+function showProfileSetupScreen() {
+    $generatorView.classList.add('hidden');
+    $historyView.classList.add('hidden');
+    $authView.classList.add('hidden');
+    $profileSetupView.classList.remove('hidden');
+    $navSignoutWrapper.classList.remove('hidden');
+
+    // Hide navigation links until profile is completed
+    $navCreate.parentElement.classList.add('hidden');
+    $navHistory.parentElement.classList.add('hidden');
+}
+
+function switchAuthTab(tab) {
+    $authError.textContent = '';
+    $authSuccess.textContent = '';
+    
+    if (tab === 'login') {
+        $tabLogin.classList.add('active');
+        $tabRegister.classList.remove('active');
+        $loginForm.classList.remove('hidden');
+        $registerForm.classList.add('hidden');
+    } else {
+        $tabLogin.classList.remove('active');
+        $tabRegister.classList.add('active');
+        $loginForm.classList.add('hidden');
+        $registerForm.classList.remove('hidden');
+    }
+}
+
+async function handleAuthSubmit(event, mode) {
+    event.preventDefault();
+    $authError.textContent = '';
+    $authSuccess.textContent = '';
+
+    const email = document.getElementById(`${mode}-email`).value.trim();
+    const password = document.getElementById(`${mode}-password`).value;
+
+    const btn = event.target.querySelector('button');
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = mode === 'login' ? 'Signing In...' : 'Creating Account...';
+
+    try {
+        if (mode === 'login') {
+            const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+            if (error) throw error;
+        } else {
+            const { error, data } = await supabaseClient.auth.signUp({ email, password });
+            if (error) throw error;
+            
+            if (data.session) {
+                $authSuccess.textContent = 'Account created successfully!';
+            } else {
+                $authSuccess.textContent = 'Success! Check your inbox for a confirmation email.';
+            }
+        }
+    } catch (err) {
+        $authError.textContent = err.message || 'Authentication failed.';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
+    }
+}
+
+async function handleProfileSubmit(event) {
+    event.preventDefault();
+    $profileError.textContent = '';
+    
+    const fullName = $profileFullName.value.trim();
+    const role = $profileRole.value;
+
+    if (!fullName || !role) {
+        $profileError.textContent = 'Name and Role are required.';
+        return;
+    }
+
+    const btn = event.target.querySelector('button');
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+
+    try {
+        const response = await apiFetch('/profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ full_name: fullName, role: role })
+        });
+
+        if (!response.ok) {
+            const data = await response.json();
+            throw new Error(data.error || 'Failed to save profile details.');
+        }
+
+        $profileSetupView.classList.add('hidden');
+        $navProfileGreeting.textContent = `Hey, ${fullName}`;
+        $navProfileGreeting.classList.remove('hidden');
+        showGenerator();
+
+    } catch (err) {
+        $profileError.textContent = err.message || 'Connection error — try again.';
+    } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
+    }
+}
+
+async function handleSignOut() {
+    if (supabaseClient) {
+        await supabaseClient.auth.signOut();
+    }
+}
+
+
+// ─── View Switching ───────────────────────────────────────────────────────────
+
+function showGenerator() {
+    $authView.classList.add('hidden');
+    $profileSetupView.classList.add('hidden');
+    $generatorView.classList.remove('hidden');
+    $historyView.classList.add('hidden');
+    $navCreate.classList.add('active');
+    $navHistory.classList.remove('active');
+
+    // Show navigation options when logged in
+    $navCreate.parentElement.classList.remove('hidden');
+    $navHistory.parentElement.classList.remove('hidden');
+    if (isAuthEnabled) {
+        $navSignoutWrapper.classList.remove('hidden');
+    }
+}
+
+function showHistory() {
+    $authView.classList.add('hidden');
+    $profileSetupView.classList.add('hidden');
+    $generatorView.classList.add('hidden');
+    $historyView.classList.remove('hidden');
+    $navCreate.classList.remove('active');
+    $navHistory.classList.add('active');
+
+    // Show navigation options when logged in
+    $navCreate.parentElement.classList.remove('hidden');
+    $navHistory.parentElement.classList.remove('hidden');
+    if (isAuthEnabled) {
+        $navSignoutWrapper.classList.remove('hidden');
+    }
+    fetchHistory();
+}
+
+
+// ─── Vibe Selection ───────────────────────────────────────────────────────────
+
+function toggleVibe(el) {
+    const vibe = el.dataset.vibe;
+
+    if (selectedVibes.has(vibe)) {
+        if (selectedVibes.size <= 1) return; // Don't allow deselecting the last vibe
+        selectedVibes.delete(vibe);
+        el.classList.remove('selected');
+    } else {
+        selectedVibes.add(vibe);
+        el.classList.add('selected');
+    }
+
+    saveVibes();
+    updateGenerateButton();
+}
+
+function updateGenerateButton() {
+    const hasScript = $scriptInput.value.trim().length > 0;
+    const hasVibes = selectedVibes.size > 0 || $customVibeInput.value.trim().length > 0;
+    $generateBtn.disabled = !hasScript || !hasVibes || isGenerating;
+}
+
+function saveVibes() {
+    localStorage.setItem('lastVibes', JSON.stringify([...selectedVibes]));
+}
+
+function loadVibes() {
+    try {
+        const saved = JSON.parse(localStorage.getItem('lastVibes'));
+        if (Array.isArray(saved) && saved.length > 0) {
+            const pills = document.querySelectorAll('.vibe-pill');
+            saved.forEach(vibe => {
+                pills.forEach(pill => {
+                    if (pill.dataset.vibe === vibe) {
+                        selectedVibes.add(vibe);
+                        pill.classList.add('selected');
+                    }
+                });
+            });
+        }
+    } catch (e) {
+        // Ignore invalid localStorage
+    }
+}
+
+
+// ─── Incremental JSON Parser ──────────────────────────────────────────────────
+
+/**
+ * Parses a partially generated JSON string chunk by balance correcting 
+ * unescaped quotes, unclosed arrays, and open braces.
+ */
+function parsePartialJSON(jsonString) {
+    let str = jsonString.trim();
+    if (!str.startsWith('{')) return null;
+
+    // Clean up trailing commas before closing symbols
+    str = str.replace(/,\s*([}\]])/g, '$1');
+
+    // Balance double quotes (close any unclosed strings)
+    let quoteCount = 0;
+    for (let i = 0; i < str.length; i++) {
+        if (str[i] === '"' && (i === 0 || str[i-1] !== '\\')) {
+            quoteCount++;
+        }
+    }
+    if (quoteCount % 2 !== 0) {
+        str += '"';
+    }
+
+    // Balance open brackets and braces
+    let openBrackets = [];
+    for (let i = 0; i < str.length; i++) {
+        const char = str[i];
+        if (char === '{' || char === '[') {
+            openBrackets.push(char);
+        } else if (char === '}' || char === ']') {
+            openBrackets.pop();
+        }
+    }
+
+    while (openBrackets.length > 0) {
+        const lastOpen = openBrackets.pop();
+        if (lastOpen === '{') str += '}';
+        if (lastOpen === '[') str += ']';
+    }
+
+    try {
+        return JSON.parse(str);
+    } catch (e) {
+        return null;
+    }
+}
+
+
+// ─── Generate Flow with Token Streaming ───────────────────────────────────────
+
+async function handleGenerate() {
+    if (isGenerating) return;
+
+    const script = $scriptInput.value.trim();
+    const vibes = [...selectedVibes];
+
+    // Read custom vibe inputs
+    const customVibeText = $customVibeInput.value.trim();
+    if (customVibeText) {
+        const customParsed = customVibeText.split(',').map(v => v.trim()).filter(v => v.length > 0);
+        customParsed.forEach(v => {
+            if (!vibes.includes(v)) {
+                vibes.push(v);
+            }
+        });
+    }
+
+    if (!script || vibes.length === 0) return;
+
+    setLoading(true);
+    hideError();
+
+    // Prepare container
+    $outputArea.innerHTML = '';
+    $outputArea.classList.add('visible');
+
+    try {
+        const response = await apiFetch('/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ script, vibes }),
+        });
+
+        if (!response.ok) {
+            const data = await response.json();
+            showError(data.error || 'Something went wrong. Please try again.');
+            setLoading(false);
+            return;
+        }
+
+        // Read stream readable body
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let finalProjectId = null;
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+
+            // Detect database auto-save ID suffix
+            const separatorIndex = buffer.indexOf('\n__PROJECT_ID__:');
+            let jsonString = buffer;
+            if (separatorIndex !== -1) {
+                jsonString = buffer.substring(0, separatorIndex);
+                const projectIDStr = buffer.substring(separatorIndex + 16).trim();
+                if (projectIDStr) {
+                    finalProjectId = parseInt(projectIDStr, 10);
+                }
+            }
+
+            // Stream parse and render typewriter card state
+            const parsed = parsePartialJSON(jsonString);
+            if (parsed) {
+                renderPartialOutput(parsed, finalProjectId);
+            }
+        }
+
+        // Clean up input fields
+        $customVibeInput.value = '';
+
+        // Smooth scroll to output
+        setTimeout(() => {
+            $outputArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 100);
+
+    } catch (err) {
+        showError('Connection error — check your network and try again.');
+    } finally {
+        setLoading(false);
+    }
+}
+
+function setLoading(on) {
+    isGenerating = on;
+    $generateBtn.disabled = on;
+    $generateBtn.textContent = on ? 'Generating...' : 'Generate Creator Pack';
+    $scriptInput.readOnly = on;
+    $customVibeInput.readOnly = on;
+
+    if (on) {
+        $loadingBar.classList.add('active');
+    } else {
+        $loadingBar.classList.remove('active');
+    }
+}
+
+function showError(message) {
+    $errorMsg.textContent = message;
+    $errorMsg.classList.add('visible');
+    setTimeout(hideError, 5000);
+}
+
+function hideError() {
+    $errorMsg.classList.remove('visible');
+}
+
+
+// ─── Partial & Full Output Rendering ──────────────────────────────────────────
+
+function renderPartialOutput(data, projectId) {
+    $outputArea.innerHTML = '';
+
+    const sections = [];
+    
+    // Check key presence to show parsed parts incrementally
+    if (data.hook !== undefined) {
+        sections.push(renderHook(data.hook, projectId));
+    }
+    if (data.refined_script !== undefined) {
+        sections.push(renderRefinedScript(data.refined_script, projectId));
+    }
+    if (data.shot_list !== undefined) {
+        sections.push(renderShotList(data.shot_list, projectId));
+    }
+    if (data.onscreen_text !== undefined) {
+        sections.push(renderOnScreenText(data.onscreen_text, projectId));
+    }
+    if (data.dialogue_notes !== undefined) {
+        sections.push(renderDialogueNotes(data.dialogue_notes, projectId));
+    }
+    if (data.captions !== undefined) {
+        sections.push(renderCaptions(data.captions, projectId));
+    }
+    if (data.hashtags !== undefined) {
+        sections.push(renderHashtags(data.hashtags, projectId));
+    }
+    if (data.keywords !== undefined) {
+        sections.push(renderKeywords(data.keywords, projectId));
+    }
+
+    sections.forEach((section, i) => {
+        section.classList.add(`stagger-${i + 1}`);
+        $outputArea.appendChild(section);
+    });
+}
+
+
+// ─── Duration Estimation ──────────────────────────────────────────────────────
+
+/**
+ * Estimate reel duration from word count.
+ * Speaking pace for social media ≈ 130 words/min.
+ */
+function estimateDuration(text) {
+    if (!text || typeof text !== 'string') return null;
+    const words = text.trim().split(/\s+/).filter(w => w.length > 0).length;
+    if (words === 0) return null;
+    const mins = words / 130;
+    if (mins < 1) {
+        const secs = Math.round(mins * 60);
+        return `~${secs}s reel`;
+    }
+    return `~${Math.ceil(mins)} min reel`;
+}
+
+
+// ─── Section Renderers ────────────────────────────────────────────────────────
+
+function renderHook(hook, projectId) {
+    const text = hook || '—';
+    return createSection('Hook', 1, `<p class="hook-text">${escapeHtml(text)}</p>`, text, 'Copy', 'hook', projectId);
+}
+
+function renderRefinedScript(script, projectId) {
+    const text = script || '—';
+    const durationLabel = estimateDuration(text);
+    const durationBadge = durationLabel
+        ? `<span class="duration-badge">⏱ ${durationLabel}</span>`
+        : '';
+    return createSection('Refined Script', 2, `<p class="refined-text">${escapeHtml(text)}</p>`, text, 'Copy', 'refined_script', projectId, durationBadge);
+}
+
+function renderShotList(shots, projectId) {
+    if (!shots || shots.length === 0) {
+        return createSection('Shot List', 3, '<p class="text-muted">—</p>', '', '', 'shot_list', projectId);
+    }
+
+    const items = shots.map((s, i) => {
+        const shotDirection = s?.shot || '';
+        const shotLine = s?.line || '';
+        return `
+            <li class="shot-item">
+                <span class="shot-number">${i + 1}</span>
+                <div class="shot-content">
+                    <div class="shot-direction">${escapeHtml(shotDirection)}</div>
+                    <div class="shot-line">${shotLine ? `"${escapeHtml(shotLine)}"` : ''}</div>
+                </div>
+            </li>
+        `;
+    }).join('');
+
+    const copyText = shots.map((s, i) => `${i + 1}. [${s?.shot || ''}] — "${s?.line || ''}"`).join('\n');
+    return createSection('Shot List', 3, `<ol class="shot-list">${items}</ol>`, copyText, 'Copy', 'shot_list', projectId);
+}
+
+function renderOnScreenText(items, projectId) {
+    if (!items || items.length === 0) {
+        return createSection('On-Screen Text', 4, '<p>—</p>', '', '', 'onscreen_text', projectId);
+    }
+
+    const html = items.map(item => `
+        <div class="two-col-item">
+            <span class="two-col-label">${escapeHtml(item?.beat || '')}</span>
+            <span class="two-col-value">${escapeHtml(item?.text || '')}</span>
+        </div>
+    `).join('');
+
+    const copyText = items.map(item => `[${item?.beat || ''}]: "${item?.text || ''}"`).join('\n');
+    return createSection('On-Screen Text', 4, `<div class="two-col-list">${html}</div>`, copyText, 'Copy', 'onscreen_text', projectId);
+}
+
+function renderDialogueNotes(items, projectId) {
+    if (!items || items.length === 0) {
+        return createSection('Dialogue Notes', 5, '<p>—</p>', '', '', 'dialogue_notes', projectId);
+    }
+
+    const html = items.map(item => `
+        <div class="two-col-item">
+            <span class="two-col-label">${escapeHtml(item?.moment || '')}</span>
+            <span class="two-col-value">${escapeHtml(item?.suggestion || '')}</span>
+        </div>
+    `).join('');
+
+    const copyText = items.map(item => `[${item?.moment || ''}]: "${item?.suggestion || ''}"`).join('\n');
+    return createSection('Dialogue Notes', 5, `<div class="two-col-list">${html}</div>`, copyText, 'Copy', 'dialogue_notes', projectId);
+}
+
+function renderCaptions(captions, projectId) {
+    if (!captions || captions.length === 0) {
+        return createSection('Caption Pack', 6, '<p>—</p>', '', '', 'captions', projectId);
+    }
+
+    const html = captions.map((cap, i) => `
+        <div class="caption-card">
+            <p class="caption-text">${escapeHtml(cap)}</p>
+            <button class="copy-btn" onclick="copyToClipboard(\`${escapeJs(cap)}\`, this)">Copy</button>
+        </div>
+    `).join('');
+
+    const allText = captions.join('\n\n');
+    return createSection('Caption Pack', 6, `<div class="caption-list">${html}</div>`, allText, 'Copy All', 'captions', projectId);
+}
+
+function renderHashtags(tags, projectId) {
+    if (!tags || tags.length === 0) {
+        return createSection('Hashtags', 7, '<p>—</p>', '', '', 'hashtags', projectId);
+    }
+
+    const pills = tags.map(tag => `<span class="hashtag-pill">${escapeHtml(tag)}</span>`).join('');
+    const copyText = tags.join(' ');
+    return createSection('Hashtags', 7, `<div class="hashtag-row">${pills}</div>`, copyText, 'Copy All', 'hashtags', projectId);
+}
+
+function renderKeywords(keywords, projectId) {
+    if (!keywords || keywords.length === 0) {
+        return createSection('Keywords', 8, '<p>—</p>', '', '', 'keywords', projectId);
+    }
+
+    const text = `[${keywords.join(', ')}]`;
+    return createSection('Keywords', 8, `<p class="keywords-block">${escapeHtml(text)}</p>`, text, 'Copy', 'keywords', projectId);
+}
+
+
+// ─── Section Builder ──────────────────────────────────────────────────────────
+
+function createSection(title, number, contentHtml, copyText, copyLabel, sectionKey, projectId, extraBadgeHtml = '') {
+    const section = document.createElement('div');
+    section.className = 'output-section';
+    section.id = `section-${sectionKey}`;
+
+    const actions = [];
+    if (copyText) {
+        actions.push(`<button class="copy-btn" onclick="copyToClipboard(\`${escapeJs(copyText)}\`, this)">${copyLabel || 'Copy'}</button>`);
+    }
+    if (projectId && sectionKey) {
+        actions.push(`<button class="rewrite-btn" onclick="handleRewrite('${sectionKey}', ${projectId})">↻ Rewrite</button>`);
+    }
+
+    const actionsHtml = actions.length > 0 
+        ? `<div class="section-actions">${actions.join('')}</div>`
+        : '';
+
+    section.innerHTML = `
+        <div class="section-header">
+            <h3 class="section-title">
+                <span class="section-number">${String(number).padStart(2, '0')}</span>
+                ${escapeHtml(title)}
+                ${extraBadgeHtml}
+            </h3>
+            ${actionsHtml}
+        </div>
+        ${contentHtml}
+    `;
+
+    return section;
+}
+
+
+// ─── Section-by-Section Regeneration ──────────────────────────────────────────
+
+async function handleRewrite(sectionKey, projectId) {
+    const $section = document.getElementById(`section-${sectionKey}`);
+    if (!$section) return;
+
+    $section.classList.add('loading-state');
+    hideError();
+
+    try {
+        const response = await apiFetch(`/regenerate/${projectId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ section: sectionKey })
+        });
+        const data = await response.json();
+        
+        if (!response.ok) {
+            showError(data.error || 'Failed to rewrite section. Please try again.');
+            return;
+        }
+
+        const newVal = data[sectionKey];
+        let replacementNode = null;
+
+        if (sectionKey === 'hook') replacementNode = renderHook(newVal, projectId);
+        else if (sectionKey === 'refined_script') replacementNode = renderRefinedScript(newVal, projectId);
+        else if (sectionKey === 'shot_list') replacementNode = renderShotList(newVal, projectId);
+        else if (sectionKey === 'onscreen_text') replacementNode = renderOnScreenText(newVal, projectId);
+        else if (sectionKey === 'dialogue_notes') replacementNode = renderDialogueNotes(newVal, projectId);
+        else if (sectionKey === 'captions') replacementNode = renderCaptions(newVal, projectId);
+        else if (sectionKey === 'hashtags') replacementNode = renderHashtags(newVal, projectId);
+        else if (sectionKey === 'keywords') replacementNode = renderKeywords(newVal, projectId);
+
+        if (replacementNode) {
+            $section.parentNode.replaceChild(replacementNode, $section);
+        }
+    } catch (err) {
+        showError('Network error — failed to rewrite section.');
+    } finally {
+        $section.classList.remove('loading-state');
+    }
+}
+
+
+// ─── Clipboard ────────────────────────────────────────────────────────────────
+
+async function copyToClipboard(text, btn) {
+    try {
+        await navigator.clipboard.writeText(text);
+        const original = btn.textContent;
+        btn.textContent = 'Copied ✓';
+        btn.classList.add('copied');
+        setTimeout(() => {
+            btn.textContent = original;
+            btn.classList.remove('copied');
+        }, 2000);
+    } catch (err) {
+        btn.textContent = 'Failed';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
+    }
+}
+
+
+// ─── History ──────────────────────────────────────────────────────────────────
+
+async function fetchHistory() {
+    $historyContent.innerHTML = '<p style="text-align:center;color:var(--text-faint);padding:2rem 0;">Loading...</p>';
+    try {
+        const response = await apiFetch('/history');
+        const projects = await response.json();
+
+        if (projects.length === 0) {
+            $historyContent.innerHTML = `
+                <div class="history-empty">
+                    <p>No scripts yet</p>
+                    <a href="#" onclick="showGenerator(); return false;">Go create something →</a>
+                </div>
+            `;
+            return;
+        }
+
+        $historyContent.innerHTML = `<div class="history-grid">${
+            projects.map(p => `
+                <div class="history-card" id="history-card-${p.id}" onclick="fetchProject(${p.id})">
+                    <div class="history-card-title">${escapeHtml(p.title)}</div>
+                    <div class="history-card-vibes">
+                        ${p.vibes.map(v => `<span class="history-card-vibe">${escapeHtml(v)}</span>`).join('')}
+                    </div>
+                    <div class="history-card-date">${formatDate(p.created_at)}</div>
+                    <button 
+                        class="history-card-delete" 
+                        title="Delete project"
+                        onclick="deleteProject(event, ${p.id})"
+                    >✕</button>
+                </div>
+            `).join('')
+        }</div>`;
+
+    } catch (err) {
+        $historyContent.innerHTML = '<p style="color: var(--text-muted); text-align: center; padding: 2rem;">Failed to load history.</p>';
+    }
+}
+
+async function deleteProject(event, projectId) {
+    // Prevent the card's onclick (fetchProject) from firing
+    event.stopPropagation();
+    
+    const $card = document.getElementById(`history-card-${projectId}`);
+    if (!$card) return;
+
+    // Animate out first
+    $card.classList.add('deleting');
+
+    try {
+        const response = await apiFetch(`/project/${projectId}`, { method: 'DELETE' });
+        if (!response.ok && response.status !== 204) {
+            // If failed, reverse animation
+            $card.classList.remove('deleting');
+            showError('Failed to delete project. Please try again.');
+            return;
+        }
+
+        // Remove from DOM after animation completes
+        setTimeout(() => {
+            $card.remove();
+            // Check if grid is now empty
+            const grid = document.querySelector('.history-grid');
+            if (grid && grid.children.length === 0) {
+                $historyContent.innerHTML = `
+                    <div class="history-empty">
+                        <p>No scripts yet</p>
+                        <a href="#" onclick="showGenerator(); return false;">Go create something →</a>
+                    </div>
+                `;
+            }
+        }, 380);
+    } catch (err) {
+        $card.classList.remove('deleting');
+        showError('Network error — failed to delete project.');
+    }
+}
+
+async function fetchProject(id) {
+    try {
+        const response = await apiFetch(`/project/${id}`);
+        if (!response.ok) {
+            $historyContent.innerHTML = '<p style="color: var(--text-muted); text-align: center;">Project not found.</p>';
+            return;
+        }
+
+        const project = await response.json();
+
+        $historyContent.innerHTML = `
+            <a href="#" class="back-link" onclick="fetchHistory(); return false;">← Back to History</a>
+            <h2 class="detail-title">${escapeHtml(project.title)}</h2>
+            <div class="detail-meta">
+                ${formatDate(project.created_at)}
+                <span class="detail-meta-vibes">
+                    ${(project.vibes || []).map(v => `<span class="history-card-vibe">${escapeHtml(v)}</span>`).join('')}
+                </span>
+            </div>
+            <div id="detail-output" class="output-area visible"></div>
+        `;
+
+        const $detailOutput = document.getElementById('detail-output');
+        const outputData = {
+            hook: project.hook,
+            refined_script: project.refined,
+            shot_list: project.shot_list,
+            onscreen_text: project.onscreen,
+            dialogue_notes: project.dialogue,
+            captions: project.captions,
+            hashtags: project.hashtags,
+            keywords: project.keywords,
+        };
+
+        $detailOutput.innerHTML = '';
+        const sections = [
+            renderHook(outputData.hook, project.id),
+            renderRefinedScript(outputData.refined_script, project.id),
+            renderShotList(outputData.shot_list, project.id),
+            renderOnScreenText(outputData.onscreen_text, project.id),
+            renderDialogueNotes(outputData.dialogue_notes, project.id),
+            renderCaptions(outputData.captions, project.id),
+            renderHashtags(outputData.hashtags, project.id),
+            renderKeywords(outputData.keywords, project.id),
+        ];
+        sections.forEach((section, i) => {
+            section.classList.add(`stagger-${i + 1}`);
+            $detailOutput.appendChild(section);
+        });
+
+    } catch (err) {
+        $historyContent.innerHTML = '<p style="color: var(--text-muted); text-align: center;">Failed to load project.</p>';
+    }
+}
+
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+
+function escapeHtml(str) {
+    if (!str) return '';
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+}
+
+function escapeJs(str) {
+    if (!str) return '';
+    return str.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
+}
+
+function formatDate(dateStr) {
+    if (!dateStr) return '';
+    try {
+        const date = new Date(dateStr + 'Z'); // Treat as UTC
+        const now = new Date();
+        const diffMs = now - date;
+        const diffMins = Math.floor(diffMs / 60000);
+        const diffHours = Math.floor(diffMs / 3600000);
+        const diffDays = Math.floor(diffMs / 86400000);
+
+        if (diffMins < 1) return 'Just now';
+        if (diffMins < 60) return `${diffMins}m ago`;
+        if (diffHours < 24) return `${diffHours}h ago`;
+        if (diffDays < 7) return `${diffDays}d ago`;
+
+        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch (e) {
+        return dateStr;
+    }
+}
+
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+
+document.addEventListener('DOMContentLoaded', async () => {
+    loadVibes();
+    updateGenerateButton();
+    await initAuth();
+});

@@ -1,0 +1,474 @@
+"""
+app.py — Flask application for Script Studio.
+
+Routes:
+    GET  /              → Serves the single-page app (index.html)
+    GET  /config        → Exposes Supabase auth credentials & enabled state
+    GET  /profile       → Get user profile (name, role) (Auth protected)
+    POST /profile       → Save user profile (name, role) (Auth protected)
+    POST /generate      → Streams creator pack generation chunks (Auth protected)
+    POST /regenerate/<id> → Regenerates single output section (Auth protected)
+    GET  /history       → Returns all saved projects for user (Auth protected)
+    GET  /project/<id>  → Returns one project details for user (Auth protected)
+"""
+
+from functools import wraps
+import json
+import os
+
+from flask import Flask, jsonify, request, send_from_directory, g, Response, stream_with_context
+from dotenv import load_dotenv
+from groq import Groq
+import jwt
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
+import db
+
+# Load .env into os.environ (GROQ_API_KEY, DATABASE_URL, etc.)
+load_dotenv()
+
+app = Flask(__name__, static_folder='static', static_url_path='')
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024  # 16 KB max request body
+
+# Initialize database (creates tables on first run, registers teardown)
+db.init_app(app)
+
+# Initialize Groq client
+groq_client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+
+
+# ─── Rate Limiting ────────────────────────────────────────────────────────────
+
+def get_rate_limit_key():
+    """
+    Use authenticated user_id as rate-limit key so VPNs/proxies can't bypass.
+    Falls back to IP for unauthenticated requests.
+    """
+    return getattr(g, 'user_id', None) or get_remote_address()
+
+limiter = Limiter(
+    key_func=get_rate_limit_key,
+    app=app,
+    default_limits=["120 per minute"],
+    storage_uri="memory://",
+)
+
+
+# ─── Security Headers ─────────────────────────────────────────────────────────
+
+@app.after_request
+def add_security_headers(response):
+    """Inject security headers on every response."""
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    response.headers['Content-Security-Policy'] = (
+        "default-src 'self'; "
+        "script-src 'self' https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "connect-src 'self' https://*.supabase.co;"
+    )
+    return response
+
+
+# ─── Constants ────────────────────────────────────────────────────────────────
+
+VALID_VIBES = {
+    "Funny", "Lowkey", "Raw Honest", "Motivational",
+    "Aesthetic", "Sarcastic", "Soft Girl", "Unbothered"
+}
+
+GROQ_MODEL = "llama-3.3-70b-versatile"
+
+
+def get_system_prompt(role: str) -> str:
+    """Return the system prompt customized with the user's role."""
+    return f"""You are Script Studio, an expert {role} content strategist and scriptwriter.
+
+The user will give you a rough script or idea for a short-form video (Instagram Reel, TikTok, YouTube Short). Your job is to transform it into a complete, production-ready creator pack.
+
+You MUST respond with a single JSON object containing exactly these keys:
+
+1. "title" — A short, catchy title for this project (3-6 words)
+2. "hook" — The first 1-2 punchy lines designed to stop the scroll in the first 3 seconds. This is the most important part.
+3. "refined_script" — A cleaner, tighter, more engaging version of the user's rough script. Keep their voice but make it land harder.
+4. "shot_list" — An array of objects, each with "shot" (camera direction) and "line" (the script line it accompanies). Think like a director — be specific about angles, movements, framing.
+5. "onscreen_text" — An array of objects, each with "beat" (the moment in the video) and "text" (the overlay text viewers see on screen). These should boost retention and be punchy/relatable.
+6. "dialogue_notes" — An array of objects, each with "moment" (which part of the script) and "suggestion" (delivery notes — tone, pacing, emphasis, alternate wording).
+7. "captions" — An array of exactly 5 Instagram captions. Each should be scroll-stopping, relatable, and match the tone. Include emojis where natural.
+8. "hashtags" — An array of exactly 5 relevant hashtags (include the # symbol).
+9. "keywords" — An array of 10 to 15 SEO-style keywords for discoverability (no # symbol, lowercase).
+
+Rules:
+- Every section must be filled — never leave any empty.
+- shot_list should have at least 4 entries.
+- onscreen_text should have at least 3 entries.
+- dialogue_notes should have at least 3 entries.
+- Write in a way that feels authentic to social media — not corporate, not AI-sounding.
+- The entire response must be valid JSON. No markdown, no explanation, no extra text."""
+
+
+# ─── Auth Middleware ─────────────────────────────────────────────────────────
+
+jwks_clients = {}
+
+def get_jwks_client(jwks_url):
+    """Retrieve or cache PyJWKClient instance for JWKS key rotation caching."""
+    if jwks_url not in jwks_clients:
+        jwks_clients[jwks_url] = jwt.PyJWKClient(jwks_url)
+    return jwks_clients[jwks_url]
+
+
+def requires_auth(f):
+    """
+    Decorator to protect routes with Supabase JWT validation.
+    
+    Supports both legacy HS256 (symmetric secret) and modern RS256/ES256 
+    (asymmetric public key fetched from JWKS). Bypassed if credentials are missing.
+    """
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        jwt_secret = os.environ.get("SUPABASE_JWT_SECRET")
+        supabase_url = os.environ.get("SUPABASE_URL")
+        
+        # Local Mode: auth is bypassed if credentials are not configured
+        if not jwt_secret and not (supabase_url and os.environ.get("SUPABASE_ANON_KEY")):
+            g.user_id = 'local_default'
+            return f(*args, **kwargs)
+
+        auth_header = request.headers.get("Authorization", None)
+        if not auth_header:
+            return jsonify({"error": "Authorization header is missing"}), 401
+
+        parts = auth_header.split()
+        if parts[0].lower() != "bearer" or len(parts) != 2:
+            return jsonify({"error": "Authorization header must be Bearer token"}), 401
+
+        token = parts[1]
+        try:
+            # Extract header to identify the signing algorithm (HS256 vs RS256/ES256)
+            unverified_header = jwt.get_unverified_header(token)
+            alg = unverified_header.get("alg", "HS256")
+            
+            if alg.startswith("RS") or alg.startswith("ES"):
+                # Asymmetric verification (RS256/ES256) - retrieve public key from JWKS
+                if not supabase_url:
+                    return jsonify({"error": "SUPABASE_URL is required to verify asymmetric tokens"}), 401
+                
+                jwks_url = f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+                jwks_client = get_jwks_client(jwks_url)
+                signing_key = jwks_client.get_signing_key_from_jwt(token)
+                
+                payload = jwt.decode(
+                    token,
+                    signing_key.key,
+                    algorithms=[alg],
+                    audience="authenticated",
+                    leeway=60
+                )
+            else:
+                # Symmetric verification (HS256) - use local secret
+                if not jwt_secret:
+                    return jsonify({"error": "SUPABASE_JWT_SECRET is required to verify HS256 tokens"}), 401
+                
+                payload = jwt.decode(
+                    token,
+                    jwt_secret,
+                    algorithms=["HS256"],
+                    audience="authenticated",
+                    leeway=60
+                )
+                
+            g.user_id = payload["sub"]
+        except jwt.ExpiredSignatureError:
+            return jsonify({"error": "Token has expired"}), 401
+        except jwt.InvalidTokenError as e:
+            return jsonify({"error": f"Invalid token: {str(e)}"}), 401
+
+        return f(*args, **kwargs)
+    return decorated
+
+
+# ─── Routes ───────────────────────────────────────────────────────────────────
+
+@app.route('/')
+def index():
+    """Serve the main single-page app."""
+    return send_from_directory('static', 'index.html')
+
+
+@app.route('/config')
+def get_config():
+    """Return auth settings to the frontend UI."""
+    jwt_secret = os.environ.get("SUPABASE_JWT_SECRET")
+    supabase_url = os.environ.get("SUPABASE_URL")
+    supabase_anon_key = os.environ.get("SUPABASE_ANON_KEY")
+    
+    # Active if either JWT secret is defined or URL + Anon Key are provided
+    auth_enabled = bool(jwt_secret) or (bool(supabase_url) and bool(supabase_anon_key))
+    
+    return jsonify({
+        "auth_enabled": auth_enabled,
+        "supabase_url": supabase_url or "",
+        "supabase_anon_key": supabase_anon_key or ""
+    }), 200
+
+
+@app.route('/profile')
+@requires_auth
+def get_profile():
+    """Get the user's profile details."""
+    profile = db.get_profile(g.user_id)
+    if not profile:
+        return jsonify({"profile_exists": False}), 200
+    return jsonify({
+        "profile_exists": True,
+        "full_name": profile["full_name"],
+        "role": profile["role"]
+    }), 200
+
+
+@app.route('/profile', methods=['POST'])
+@requires_auth
+def save_profile():
+    """Create or update user profile."""
+    if not request.is_json:
+        return jsonify({"error": "Content-Type must be application/json"}), 400
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid JSON body"}), 400
+
+    full_name = data.get('full_name', '').strip()
+    role = data.get('role', '').strip()
+
+    if not full_name:
+        return jsonify({"error": "Full name is required"}), 400
+    if not role:
+        return jsonify({"error": "Role is required"}), 400
+
+    db.save_profile(g.user_id, full_name, role)
+    return jsonify({"success": True}), 200
+
+
+@app.route('/generate', methods=['POST'])
+@requires_auth
+@limiter.limit("5 per minute")
+def generate():
+    """
+    Generate a full creator pack from a rough script + vibes.
+    Streams back JSON tokens to frontend for real-time typewriter effect.
+    """
+    # ── Validate request ──────────────────────────────────────────────────
+    if not request.is_json:
+        return jsonify({"error": "Content-Type must be application/json"}), 400
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid JSON body"}), 400
+
+    script = data.get('script', '').strip()
+    vibes = data.get('vibes', [])
+
+    if not script:
+        return jsonify({"error": "Script is required and must be a non-empty string"}), 400
+
+    if len(script) > 10000:
+        return jsonify({"error": "Script is too long (max 10,000 characters)"}), 400
+
+    if not isinstance(vibes, list) or len(vibes) == 0:
+        return jsonify({"error": "At least one vibe is required"}), 400
+
+    if len(vibes) > 15:
+        return jsonify({"error": "Too many vibes selected"}), 400
+
+    # Separate standard pills and custom vibes
+    valid_selected = [v for v in vibes if v in VALID_VIBES]
+    custom_selected = [v for v in vibes if v not in VALID_VIBES]
+
+    # Validate custom vibes
+    for v in custom_selected:
+        if not isinstance(v, str) or len(v.strip()) == 0 or len(v) > 50:
+            return jsonify({"error": "Custom vibes must be text under 50 characters each"}), 400
+    if len(custom_selected) > 5:
+        return jsonify({"error": "Too many custom vibes (max 5)"}), 400
+
+    # Get user profile role for prompt injection
+    profile = db.get_profile(g.user_id)
+    user_role = profile["role"] if profile else "Content Creator"
+
+    # ── Build prompts ─────────────────────────────────────────────────────
+    vibe_string = " + ".join(vibes)
+    user_prompt = f"Write in a blended tone of: {vibe_string}.\n\nHere is the rough script/idea:\n---\n{script}\n---"
+    system_prompt = get_system_prompt(user_role)
+
+    # ── Streaming completion generator ────────────────────────────────────
+    def generate_chunks(user_id_val):
+        accumulated = []
+        try:
+            completion = groq_client.chat.completions.create(
+                model=GROQ_MODEL,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                response_format={"type": "json_object"},
+                temperature=0.8,
+                max_tokens=4096,
+                stream=True
+            )
+
+            for chunk in completion:
+                content = chunk.choices[0].delta.content
+                if content:
+                    accumulated.append(content)
+                    yield content
+
+            # Once streaming completes, auto-save to database
+            full_text = "".join(accumulated)
+            try:
+                parsed = json.loads(full_text)
+                project_data = {
+                    "title": parsed["title"],
+                    "raw_script": script,
+                    "vibes": vibes,
+                    "hook": parsed["hook"],
+                    "refined_script": parsed["refined_script"],
+                    "shot_list": parsed["shot_list"],
+                    "onscreen_text": parsed["onscreen_text"],
+                    "dialogue_notes": parsed["dialogue_notes"],
+                    "captions": parsed["captions"],
+                    "hashtags": parsed["hashtags"],
+                    "keywords": parsed["keywords"],
+                }
+                project_id = db.save_project(user_id_val, project_data)
+                # Yield project ID at the end of the text stream for client parsing
+                yield f"\n__PROJECT_ID__:{project_id}"
+            except Exception as e:
+                print(f"Error parsing final JSON stream data: {e}")
+                yield "\n__ERROR__:Failed to process the generated content. Please try again."
+        except Exception as e:
+            # Emit error sentinel so the frontend can surface a clean failure message
+            print(f"Error in Groq completions stream: {e}")
+            yield f"\n__ERROR__:Generation failed. Please try again in a moment."
+
+    # Return stream context
+    return Response(stream_with_context(generate_chunks(g.user_id)), mimetype='text/plain')
+
+
+@app.route('/regenerate/<int:project_id>', methods=['POST'])
+@requires_auth
+@limiter.limit("10 per minute")
+def regenerate(project_id):
+    """
+    Regenerate only a single output section of a creator pack,
+    leaving other sections untouched.
+    """
+    if not request.is_json:
+        return jsonify({"error": "Content-Type must be application/json"}), 400
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid JSON body"}), 400
+
+    section = data.get('section', '').strip()
+
+    valid_sections = {
+        "hook", "refined_script", "shot_list",
+        "onscreen_text", "dialogue_notes", "captions",
+        "hashtags", "keywords"
+    }
+
+    if section not in valid_sections:
+        return jsonify({"error": f"Invalid section name: {section}"}), 400
+
+    # Retrieve current project state
+    project = db.get_project(g.user_id, project_id)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+
+    # Get user role for dynamic prompting
+    profile = db.get_profile(g.user_id)
+    user_role = profile["role"] if profile else "Content Creator"
+
+    # Define prompts for single section rewrite
+    regen_system_prompt = f"""You are Script Studio, an expert {user_role} content strategist.
+Your job is to regenerate ONLY the "{section}" section of a creator pack based on the original rough script and current project details.
+
+You MUST respond with a single JSON object containing exactly one key: "{section}".
+
+Ensure the new content is creative, scroll-stopping, and fits the vibe. Keep the tone authentic.
+The response must be valid JSON. No markdown, no extra explanation."""
+
+    user_prompt = f"""Original Script:
+---
+{project['raw_script']}
+---
+
+Current Creator Pack Details:
+{json.dumps(project)}
+
+Please regenerate only the "{section}" section and return it in JSON format."""
+
+    try:
+        completion = groq_client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[
+                {"role": "system", "content": regen_system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.8,
+            max_tokens=2048,
+        )
+
+        response_text = completion.choices[0].message.content
+        parsed = json.loads(response_text)
+
+        if section not in parsed:
+            return jsonify({"error": "AI response missing regenerated section key"}), 500
+
+        new_val = parsed[section]
+        db.update_project_section(g.user_id, project_id, section, new_val)
+
+        return jsonify({section: new_val}), 200
+
+    except Exception as e:
+        print(f"Regeneration error: {e}")
+        return jsonify({"error": "Failed to regenerate section. Please try again."}), 500
+
+
+@app.route('/history')
+@requires_auth
+def history():
+    """Return all saved projects as summary cards (id, title, vibes, created_at) for user."""
+    projects = db.get_all_projects(g.user_id)
+    return jsonify(projects), 200
+
+
+@app.route('/project/<int:project_id>')
+@requires_auth
+def project_detail(project_id):
+    """Return a single project with all fields for user."""
+    project = db.get_project(g.user_id, project_id)
+    if project is None:
+        return jsonify({"error": "Project not found"}), 404
+    return jsonify(project), 200
+
+
+@app.route('/project/<int:project_id>', methods=['DELETE'])
+@requires_auth
+def delete_project(project_id):
+    """Delete a single project for the current user."""
+    deleted = db.delete_project(g.user_id, project_id)
+    if not deleted:
+        return jsonify({"error": "Project not found"}), 404
+    return '', 204
+
+
+# ─── Run ──────────────────────────────────────────────────────────────────────
+
+if __name__ == '__main__':
+    app.run(debug=True)
