@@ -970,6 +970,24 @@ h1, h2, h3 {
     position: relative;
 }
 
+.auth-card-clerk {
+    background: transparent;
+    border: none;
+    padding: 0;
+    width: 100%;
+    max-width: 400px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    animation: fadeInUp 0.3s ease forwards;
+}
+
+#clerk-auth-container {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+}
+
 .auth-title {
     font-family: var(--font-display);
     font-style: italic;

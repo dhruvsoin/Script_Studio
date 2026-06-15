@@ -11,7 +11,7 @@
 const selectedVibes = new Set();
 let isGenerating = false;
 
-let supabaseClient = null;
+let clerkClient = null;
 let isAuthEnabled = false;
 
 
@@ -30,12 +30,6 @@ const $navHistory = document.getElementById('nav-history');
 
 // Auth DOM
 const $authView = document.getElementById('auth-view');
-const $loginForm = document.getElementById('login-form');
-const $registerForm = document.getElementById('register-form');
-const $authError = document.getElementById('auth-error');
-const $authSuccess = document.getElementById('auth-success');
-const $tabLogin = document.getElementById('tab-login');
-const $tabRegister = document.getElementById('tab-register');
 const $navSignoutWrapper = document.getElementById('nav-signout-wrapper');
 
 // Profile Onboarding DOM
@@ -53,42 +47,31 @@ const $customVibeInput = document.getElementById('custom-vibe-input');
 // ─── API Wrapper ──────────────────────────────────────────────────────────────
 
 /**
- * Custom fetch wrapper that automatically appends the Supabase JWT token 
+ * Custom fetch wrapper that automatically appends the Clerk JWT session token 
  * to the Authorization header if auth is active.
  */
-async function apiFetch(url, options = {}, isRetry = false) {
-    if (isAuthEnabled && supabaseClient) {
-        const { data: { session } } = await supabaseClient.auth.getSession();
-        if (session) {
-            if (!options.headers) {
-                options.headers = {};
+async function apiFetch(url, options = {}) {
+    if (isAuthEnabled && clerkClient && clerkClient.session) {
+        try {
+            const token = await clerkClient.session.getToken();
+            if (token) {
+                if (!options.headers) {
+                    options.headers = {};
+                }
+                options.headers['Authorization'] = `Bearer ${token}`;
             }
-            options.headers['Authorization'] = `Bearer ${session.access_token}`;
+        } catch (tokenErr) {
+            console.error("Failed to retrieve Clerk token:", tokenErr);
         }
     }
     const response = await fetch(url, options);
 
-    // Intercept 401 Unauthorized responses to attempt automatic token refresh
-    if (response.status === 401 && isAuthEnabled && supabaseClient && !isRetry) {
-        console.warn("API returned 401. Attempting to refresh Supabase session...");
-        try {
-            const { data: { session: newSession }, error } = await supabaseClient.auth.refreshSession();
-            if (newSession && !error) {
-                console.log("Session refreshed successfully. Retrying request...");
-                if (!options.headers) {
-                    options.headers = {};
-                }
-                options.headers['Authorization'] = `Bearer ${newSession.access_token}`;
-                return apiFetch(url, options, true);
-            } else {
-                throw new Error(error ? error.message : "Failed to refresh session");
-            }
-        } catch (refreshErr) {
-            console.error("Session refresh failed, signing out:", refreshErr);
-            await supabaseClient.auth.signOut();
-            showAuthScreen();
-            throw new Error("Session expired. Please log in again.");
-        }
+    // If backend returns 401, redirect user to the sign-in screen
+    if (response.status === 401 && isAuthEnabled && clerkClient) {
+        console.warn("API returned 401. Session may have expired.");
+        await clerkClient.signOut();
+        showAuthScreen();
+        throw new Error("Session expired. Please log in again.");
     }
     return response;
 }
@@ -103,12 +86,65 @@ async function initAuth() {
         isAuthEnabled = config.auth_enabled;
 
         if (isAuthEnabled) {
-            // Initialize Supabase Client
-            supabaseClient = supabase.createClient(config.supabase_url, config.supabase_anon_key);
+            // Dynamically inject the ClerkJS CDN script tag
+            if (!window.Clerk) {
+                await new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.setAttribute('data-clerk-publishable-key', config.clerk_publishable_key);
+                    script.async = true;
+                    script.src = `https://cdn.jsdelivr.net/npm/@clerk/clerk-js@latest/dist/clerk.browser.js`;
+                    script.addEventListener('load', resolve);
+                    script.addEventListener('error', reject);
+                    document.body.appendChild(script);
+                });
+            }
 
-            // Listen to auth state updates (fires immediately on subscribe with INITIAL_SESSION)
-            supabaseClient.auth.onAuthStateChange(async (event, session) => {
-                if (session) {
+            clerkClient = window.Clerk;
+
+            // Initialize ClerkJS with Brutalist UI theme variables
+            await clerkClient.load({
+                appearance: {
+                    variables: {
+                        colorPrimary: '#5b40f5', // electric violet
+                        colorBackground: '#141414', // dark surface
+                        colorText: '#f0ede6',
+                        colorInputBackground: '#0d0d0d',
+                        colorInputText: '#f0ede6',
+                        borderRadius: '0px', // Flat brutalist
+                    },
+                    elements: {
+                        card: {
+                            border: '1px solid rgba(240,237,230,0.1)',
+                            borderRadius: '0px',
+                            boxShadow: 'none',
+                        },
+                        headerTitle: {
+                            fontFamily: 'DM Serif Display, Georgia, serif',
+                            fontStyle: 'italic',
+                            textTransform: 'uppercase',
+                        },
+                        headerSubtitle: {
+                            color: 'rgba(240,237,230,0.45)',
+                        },
+                        socialButtonsIconButton: {
+                            borderRadius: '0px',
+                        },
+                        formButtonPrimary: {
+                            borderRadius: '0px',
+                            fontFamily: 'Space Mono, monospace',
+                            textTransform: 'uppercase',
+                        },
+                        formFieldInput: {
+                            borderRadius: '0px',
+                            border: '1px solid rgba(240,237,230,0.1)',
+                        }
+                    }
+                }
+            });
+
+            // Listen to auth state changes
+            clerkClient.addListener(async ({ user }) => {
+                if (user) {
                     $authView.classList.add('hidden');
                     $navSignoutWrapper.classList.remove('hidden');
                     await checkProfile();
@@ -151,14 +187,19 @@ async function checkProfile() {
             showGenerator();
         } else {
             // Block and show onboarding profile setup
+            // Pre-fill fullname from Clerk user metadata if available
+            if (clerkClient && clerkClient.user) {
+                const name = clerkClient.user.fullName || '';
+                if ($profileFullName) {
+                    $profileFullName.value = name;
+                }
+            }
             showProfileSetupScreen();
         }
     } catch (err) {
         console.error("Failed to retrieve profile: ", err);
-        // If auth is enabled, ensure we don't proceed to generator if we are logged out
-        if (isAuthEnabled && supabaseClient) {
-            const { data: { session } } = await supabaseClient.auth.getSession();
-            if (!session) {
+        if (isAuthEnabled && clerkClient) {
+            if (!clerkClient.user) {
                 showAuthScreen();
                 return;
             }
@@ -177,6 +218,13 @@ function showAuthScreen() {
     // Hide navigation options when logged out
     $navCreate.parentElement.classList.add('hidden');
     $navHistory.parentElement.classList.add('hidden');
+
+    // Mount Clerk prebuilt SignIn widget
+    const container = document.getElementById('clerk-auth-container');
+    if (container && clerkClient) {
+        container.innerHTML = '';
+        clerkClient.mountSignIn(container);
+    }
 }
 
 function showProfileSetupScreen() {
@@ -189,78 +237,6 @@ function showProfileSetupScreen() {
     // Hide navigation links until profile is completed
     $navCreate.parentElement.classList.add('hidden');
     $navHistory.parentElement.classList.add('hidden');
-}
-
-function switchAuthTab(tab) {
-    $authError.textContent = '';
-    $authSuccess.textContent = '';
-    
-    // Clear inputs in both forms when toggling tabs
-    if ($loginForm) $loginForm.reset();
-    if ($registerForm) $registerForm.reset();
-
-    // Reset password inputs visibility toggles back to password state
-    document.querySelectorAll('.password-toggle').forEach(btn => {
-        const targetId = btn.dataset.target;
-        const $input = document.getElementById(targetId);
-        if ($input) {
-            $input.type = 'password';
-            btn.textContent = 'SHOW';
-        }
-    });
-    
-    if (tab === 'login') {
-        $tabLogin.classList.add('active');
-        $tabRegister.classList.remove('active');
-        $loginForm.classList.remove('hidden');
-        $registerForm.classList.add('hidden');
-    } else {
-        $tabLogin.classList.remove('active');
-        $tabRegister.classList.add('active');
-        $loginForm.classList.add('hidden');
-        $registerForm.classList.remove('hidden');
-    }
-}
-
-async function handleAuthSubmit(event, mode) {
-    event.preventDefault();
-    $authError.textContent = '';
-    $authSuccess.textContent = '';
-
-    const email = document.getElementById(`${mode}-email`).value.trim();
-    const password = document.getElementById(`${mode}-password`).value;
-
-    const btn = event.target.querySelector('button');
-    const originalText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = mode === 'login' ? 'Signing In...' : 'Creating Account...';
-
-    try {
-        if (mode === 'login') {
-            const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
-            if (error) throw error;
-        } else {
-            const { error, data } = await supabaseClient.auth.signUp({
-                email,
-                password,
-                options: {
-                    emailRedirectTo: window.location.origin
-                }
-            });
-            if (error) throw error;
-
-            if (data.session) {
-                $authSuccess.textContent = 'Account created successfully!';
-            } else {
-                $authSuccess.textContent = 'Success! Check your inbox for a confirmation email.';
-            }
-        }
-    } catch (err) {
-        $authError.textContent = err.message || 'Authentication failed.';
-    } finally {
-        btn.disabled = false;
-        btn.textContent = originalText;
-    }
 }
 
 async function handleProfileSubmit(event) {
@@ -306,8 +282,8 @@ async function handleProfileSubmit(event) {
 }
 
 async function handleSignOut() {
-    if (supabaseClient) {
-        await supabaseClient.auth.signOut();
+    if (clerkClient) {
+        await clerkClient.signOut();
     }
 }
 
@@ -1019,37 +995,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Register Auth Tabs Event Listeners
-    const $tabLogin = document.getElementById('tab-login');
-    const $tabRegister = document.getElementById('tab-register');
-
-    if ($tabLogin) {
-        $tabLogin.addEventListener('click', () => switchAuthTab('login'));
-    }
-    if ($tabRegister) {
-        $tabRegister.addEventListener('click', () => switchAuthTab('register'));
-    }
-
     // Register Vibe Pills Click Listeners
     document.querySelectorAll('.vibe-pill').forEach(pill => {
         pill.addEventListener('click', () => toggleVibe(pill));
-    });
-
-    // Register Password Visibility Toggle Event Listeners
-    document.querySelectorAll('.password-toggle').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const targetId = btn.dataset.target;
-            const $input = document.getElementById(targetId);
-            if ($input) {
-                if ($input.type === 'password') {
-                    $input.type = 'text';
-                    btn.textContent = 'HIDE';
-                } else {
-                    $input.type = 'password';
-                    btn.textContent = 'SHOW';
-                }
-            }
-        });
     });
 
     // Register Input Listeners
@@ -1066,12 +1014,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Register Form Submit Event Listeners
-    if ($loginForm) {
-        $loginForm.addEventListener('submit', (e) => handleAuthSubmit(e, 'login'));
-    }
-    if ($registerForm) {
-        $registerForm.addEventListener('submit', (e) => handleAuthSubmit(e, 'register'));
-    }
     const $profileForm = document.getElementById('profile-form');
     if ($profileForm) {
         $profileForm.addEventListener('submit', (e) => handleProfileSubmit(e));

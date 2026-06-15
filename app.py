@@ -63,13 +63,18 @@ def add_security_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    
+    clerk_api = os.environ.get("CLERK_FRONTEND_API", "")
+    clerk_connect = f"https://{clerk_api}" if clerk_api and not clerk_api.startswith("http") else clerk_api
+    clerk_connect_src = f" {clerk_connect}" if clerk_connect else ""
+    
     response.headers['Content-Security-Policy'] = (
         "default-src 'self'; "
         "script-src 'self' https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
-        "img-src 'self' data:; "
-        "connect-src 'self' https://*.supabase.co;"
+        "img-src 'self' data: https://img.clerk.com; "
+        f"connect-src 'self' https://*.clerk.accounts.dev https://api.clerk.com{clerk_connect_src};"
     )
     return response
 
@@ -124,18 +129,18 @@ def get_jwks_client(jwks_url):
 
 def requires_auth(f):
     """
-    Decorator to protect routes with Supabase JWT validation.
+    Decorator to protect routes with Clerk JWT validation.
     
-    Supports both legacy HS256 (symmetric secret) and modern RS256/ES256 
-    (asymmetric public key fetched from JWKS). Bypassed if credentials are missing.
+    Verifies the RS256/ES256 signature using public keys fetched from Clerk's JWKS.
+    Bypassed if Clerk credentials are missing.
     """
     @wraps(f)
     def decorated(*args, **kwargs):
-        jwt_secret = os.environ.get("SUPABASE_JWT_SECRET")
-        supabase_url = os.environ.get("SUPABASE_URL")
+        clerk_publishable_key = os.environ.get("CLERK_PUBLISHABLE_KEY")
+        clerk_frontend_api = os.environ.get("CLERK_FRONTEND_API")
         
         # Local Mode: auth is bypassed if credentials are not configured
-        if not jwt_secret and not (supabase_url and os.environ.get("SUPABASE_ANON_KEY")):
+        if not clerk_publishable_key or not clerk_frontend_api:
             g.user_id = 'local_default'
             return f(*args, **kwargs)
 
@@ -149,40 +154,31 @@ def requires_auth(f):
 
         token = parts[1]
         try:
-            # Extract header to identify the signing algorithm (HS256 vs RS256/ES256)
+            # Extract header to identify the signing algorithm (RS256/ES256)
             unverified_header = jwt.get_unverified_header(token)
-            alg = unverified_header.get("alg", "HS256")
+            alg = unverified_header.get("alg", "RS256")
             
-            if alg.startswith("RS") or alg.startswith("ES"):
-                # Asymmetric verification (RS256/ES256) - retrieve public key from JWKS
-                if not supabase_url:
-                    return jsonify({"error": "SUPABASE_URL is required to verify asymmetric tokens"}), 401
+            # Construct JWKS URL from Frontend API domain
+            frontend_url = clerk_frontend_api
+            if not frontend_url.startswith("http"):
+                frontend_url = f"https://{frontend_url}"
                 
-                jwks_url = f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
-                jwks_client = get_jwks_client(jwks_url)
-                signing_key = jwks_client.get_signing_key_from_jwt(token)
+            jwks_url = f"{frontend_url.rstrip('/')}/.well-known/jwks.json"
+            jwks_client = get_jwks_client(jwks_url)
+            signing_key = jwks_client.get_signing_key_from_jwt(token)
+            
+            # Clerk session tokens are issued by the frontend API URL
+            # and do not use a standard audience field by default
+            payload = jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=[alg],
+                options={"verify_aud": False},
+                issuer=frontend_url,
+                leeway=60
+            )
                 
-                payload = jwt.decode(
-                    token,
-                    signing_key.key,
-                    algorithms=[alg],
-                    audience="authenticated",
-                    leeway=60
-                )
-            else:
-                # Symmetric verification (HS256) - use local secret
-                if not jwt_secret:
-                    return jsonify({"error": "SUPABASE_JWT_SECRET is required to verify HS256 tokens"}), 401
-                
-                payload = jwt.decode(
-                    token,
-                    jwt_secret,
-                    algorithms=["HS256"],
-                    audience="authenticated",
-                    leeway=60
-                )
-                
-            g.user_id = payload["sub"]
+            g.user_id = payload["sub"] # Clerk user ID (e.g., user_...)
         except jwt.ExpiredSignatureError:
             return jsonify({"error": "Token has expired"}), 401
         except jwt.InvalidTokenError as e:
@@ -203,17 +199,16 @@ def index():
 @app.route('/config')
 def get_config():
     """Return auth settings to the frontend UI."""
-    jwt_secret = os.environ.get("SUPABASE_JWT_SECRET")
-    supabase_url = os.environ.get("SUPABASE_URL")
-    supabase_anon_key = os.environ.get("SUPABASE_ANON_KEY")
+    clerk_publishable_key = os.environ.get("CLERK_PUBLISHABLE_KEY")
+    clerk_frontend_api = os.environ.get("CLERK_FRONTEND_API")
     
-    # Active if either JWT secret is defined or URL + Anon Key are provided
-    auth_enabled = bool(jwt_secret) or (bool(supabase_url) and bool(supabase_anon_key))
+    # Active if both keys are provided
+    auth_enabled = bool(clerk_publishable_key) and bool(clerk_frontend_api)
     
     return jsonify({
         "auth_enabled": auth_enabled,
-        "supabase_url": supabase_url or "",
-        "supabase_anon_key": supabase_anon_key or ""
+        "clerk_publishable_key": clerk_publishable_key or "",
+        "clerk_frontend_api": clerk_frontend_api or ""
     }), 200
 
 
