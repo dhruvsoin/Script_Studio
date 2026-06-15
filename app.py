@@ -68,6 +68,7 @@ def add_security_headers(response):
         "script-src 'self' https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
         "connect-src 'self' https://*.supabase.co;"
     )
     return response
