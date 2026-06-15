@@ -43,8 +43,8 @@ Script Studio is built with a bespoke design system featuring:
 
 ```mermaid
 graph TD
-    Client[🖥️ Browser SPA] -->|1. Auth Redirect| Supabase[🔑 Supabase Auth]
-    Supabase -->|2. Return JWT| Client
+    Client[🖥️ Browser SPA] -->|1. Auth Redirect| Clerk[🔑 Clerk Auth]
+    Clerk -->|2. Return JWT| Client
     Client -->|3. API Call + Bearer JWT| Flask[🐍 Flask Backend]
     
     subgraph Flask Server [app.py]
@@ -96,15 +96,13 @@ sequenceDiagram
 
 ## 🔑 JWT Authentication Lifecycle & Verification
 
-To protect user privacy, the backend requires authentication on all write and read API routes using Supabase-generated JSON Web Tokens (JWT).
+To protect user privacy, the backend requires authentication on all write and read API routes using Clerk-issued JSON Web Tokens (JWT).
 
-- **Local Mode Bypass**: If no Supabase environment keys are specified in `.env`, the app bypasses authentication, hardcoding `g.user_id = 'local_default'` to support local development.
+- **Local Mode Bypass**: If no Clerk environment keys are specified in `.env`, the app bypasses authentication, hardcoding `g.user_id = 'local_default'` to support local development.
 - **Token Extraction**: Reads `Authorization: Bearer <JWT>` header on incoming requests.
-- **Algorithm Check**: Parses the JWT header using `jwt.get_unverified_header(token)` to detect the signing format:
-  - *Asymmetric (`RS256`/`ES256`)*: Fetches public keys from Supabase's JWKS endpoint (`/.well-known/jwks.json`) and caches keys in `PyJWKClient`.
-  - *Symmetric (`HS256`)*: Verifies signature using the local secret `SUPABASE_JWT_SECRET`.
+- **Verification**: Fetches public keys from Clerk's JWKS endpoint (`/.well-known/jwks.json`) and verifies the JWT signature asymmetrically using `PyJWKClient` and `PyJWT` (RS256/ES256).
 - **Clock-Skew Leeway**: Decodes with `leeway=60` to prevent JWT expiration errors arising from network delay or small server time drifts.
-- **Token Auto-Refresh Interceptor**: The frontend `apiFetch` wrapper captures `401 Unauthorized` responses and runs a silent session refresh using `supabaseClient.auth.refreshSession()`. If successful, it retries the original request seamlessly.
+- **Session Token Refresh**: Handles session refresh automatically on the frontend client side via the ClerkJS SDK, retrieving fresh JWTs on demand before calling backend APIs.
 
 ---
 
@@ -115,7 +113,7 @@ The database supports SQLite locally and PostgreSQL in production. The connectio
 ```sql
 -- Profiles Table
 CREATE TABLE IF NOT EXISTS profiles (
-    user_id     VARCHAR(255) PRIMARY KEY, -- Matches Supabase Auth UUID
+    user_id     VARCHAR(255) PRIMARY KEY, -- Matches Clerk User ID
     full_name   VARCHAR(255) NOT NULL,
     role        VARCHAR(255) NOT NULL
 );
@@ -147,7 +145,7 @@ CREATE INDEX IF NOT EXISTS idx_projects_user ON projects (user_id);
 
 ### Public Routes
 - `GET /` - Serves the frontend SPA (`index.html`).
-- `GET /config` - Exposes Supabase public parameters and status (`auth_enabled`, `supabase_url`, `supabase_anon_key`).
+- `GET /config` - Exposes Clerk public parameters and status (`auth_enabled`, `clerk_publishable_key`, `clerk_frontend_api`).
 
 ### Private Routes (Requires JWT Authorization)
 
@@ -192,9 +190,8 @@ CREATE INDEX IF NOT EXISTS idx_projects_user ON projects (user_id);
    DATABASE_URL=postgresql://user:pass@host/dbname?sslmode=require
 
    # Authentication (Optional: runs in local single-user mode if empty)
-   SUPABASE_URL=https://your-project.supabase.co
-   SUPABASE_ANON_KEY=your_anon_key_here
-   SUPABASE_JWT_SECRET=your_jwt_secret_here
+   CLERK_PUBLISHABLE_KEY=pk_test_...
+   CLERK_FRONTEND_API=your-clerk-frontend-api.clerk.accounts.dev
    ```
 
 ---

@@ -3,7 +3,7 @@ app.py — Flask application for Script Studio.
 
 Routes:
     GET  /              → Serves the single-page app (index.html)
-    GET  /config        → Exposes Supabase auth credentials & enabled state
+    GET  /config        → Exposes Clerk auth credentials & enabled state
     GET  /profile       → Get user profile (name, role) (Auth protected)
     POST /profile       → Save user profile (name, role) (Auth protected)
     POST /generate      → Streams creator pack generation chunks (Auth protected)
