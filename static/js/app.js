@@ -17,37 +17,37 @@ let isAuthEnabled = false;
 
 // ─── DOM References ───────────────────────────────────────────────────────────
 
-const $scriptInput    = document.getElementById('script-input');
-const $generateBtn    = document.getElementById('generate-btn');
-const $loadingBar     = document.getElementById('loading-bar');
-const $errorMsg       = document.getElementById('error-msg');
-const $outputArea     = document.getElementById('output-area');
-const $generatorView  = document.getElementById('generator-view');
-const $historyView    = document.getElementById('history-view');
+const $scriptInput = document.getElementById('script-input');
+const $generateBtn = document.getElementById('generate-btn');
+const $loadingBar = document.getElementById('loading-bar');
+const $errorMsg = document.getElementById('error-msg');
+const $outputArea = document.getElementById('output-area');
+const $generatorView = document.getElementById('generator-view');
+const $historyView = document.getElementById('history-view');
 const $historyContent = document.getElementById('history-content');
-const $navCreate      = document.getElementById('nav-create');
-const $navHistory     = document.getElementById('nav-history');
+const $navCreate = document.getElementById('nav-create');
+const $navHistory = document.getElementById('nav-history');
 
 // Auth DOM
-const $authView       = document.getElementById('auth-view');
-const $loginForm      = document.getElementById('login-form');
-const $registerForm   = document.getElementById('register-form');
-const $authError      = document.getElementById('auth-error');
-const $authSuccess    = document.getElementById('auth-success');
-const $tabLogin       = document.getElementById('tab-login');
-const $tabRegister    = document.getElementById('tab-register');
+const $authView = document.getElementById('auth-view');
+const $loginForm = document.getElementById('login-form');
+const $registerForm = document.getElementById('register-form');
+const $authError = document.getElementById('auth-error');
+const $authSuccess = document.getElementById('auth-success');
+const $tabLogin = document.getElementById('tab-login');
+const $tabRegister = document.getElementById('tab-register');
 const $navSignoutWrapper = document.getElementById('nav-signout-wrapper');
 
 // Profile Onboarding DOM
 const $profileSetupView = document.getElementById('profile-setup-view');
-const $profileForm      = document.getElementById('profile-form');
-const $profileFullName  = document.getElementById('profile-fullname');
-const $profileRole      = document.getElementById('profile-role');
-const $profileError     = document.getElementById('profile-error');
+const $profileForm = document.getElementById('profile-form');
+const $profileFullName = document.getElementById('profile-fullname');
+const $profileRole = document.getElementById('profile-role');
+const $profileError = document.getElementById('profile-error');
 const $navProfileGreeting = document.getElementById('nav-profile-greeting');
 
 // Custom Vibes DOM
-const $customVibeInput  = document.getElementById('custom-vibe-input');
+const $customVibeInput = document.getElementById('custom-vibe-input');
 
 
 // ─── API Wrapper ──────────────────────────────────────────────────────────────
@@ -173,7 +173,7 @@ function showAuthScreen() {
     $profileSetupView.classList.add('hidden');
     $authView.classList.remove('hidden');
     $navSignoutWrapper.classList.add('hidden');
-    
+
     // Hide navigation options when logged out
     $navCreate.parentElement.classList.add('hidden');
     $navHistory.parentElement.classList.add('hidden');
@@ -194,7 +194,7 @@ function showProfileSetupScreen() {
 function switchAuthTab(tab) {
     $authError.textContent = '';
     $authSuccess.textContent = '';
-    
+
     if (tab === 'login') {
         $tabLogin.classList.add('active');
         $tabRegister.classList.remove('active');
@@ -226,9 +226,15 @@ async function handleAuthSubmit(event, mode) {
             const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
             if (error) throw error;
         } else {
-            const { error, data } = await supabaseClient.auth.signUp({ email, password });
+            const { error, data } = await supabaseClient.auth.signUp({
+                email,
+                password,
+                options: {
+                    emailRedirectTo: window.location.origin
+                }
+            });
             if (error) throw error;
-            
+
             if (data.session) {
                 $authSuccess.textContent = 'Account created successfully!';
             } else {
@@ -246,7 +252,7 @@ async function handleAuthSubmit(event, mode) {
 async function handleProfileSubmit(event) {
     event.preventDefault();
     $profileError.textContent = '';
-    
+
     const fullName = $profileFullName.value.trim();
     const role = $profileRole.value;
 
@@ -392,7 +398,7 @@ function parsePartialJSON(jsonString) {
     // Balance double quotes (close any unclosed strings)
     let quoteCount = 0;
     for (let i = 0; i < str.length; i++) {
-        if (str[i] === '"' && (i === 0 || str[i-1] !== '\\')) {
+        if (str[i] === '"' && (i === 0 || str[i - 1] !== '\\')) {
             quoteCount++;
         }
     }
@@ -543,7 +549,7 @@ function renderPartialOutput(data, projectId) {
     $outputArea.innerHTML = '';
 
     const sections = [];
-    
+
     // Check key presence to show parsed parts incrementally
     if (data.hook !== undefined) {
         sections.push(renderHook(data.hook, projectId));
@@ -718,7 +724,7 @@ function createSection(title, number, contentHtml, copyText, copyLabel, sectionK
         actions.push(`<button class="rewrite-btn" onclick="handleRewrite('${sectionKey}', ${projectId})">↻ Rewrite</button>`);
     }
 
-    const actionsHtml = actions.length > 0 
+    const actionsHtml = actions.length > 0
         ? `<div class="section-actions">${actions.join('')}</div>`
         : '';
 
@@ -754,7 +760,7 @@ async function handleRewrite(sectionKey, projectId) {
             body: JSON.stringify({ section: sectionKey })
         });
         const data = await response.json();
-        
+
         if (!response.ok) {
             showError(data.error || 'Failed to rewrite section. Please try again.');
             return;
@@ -820,8 +826,7 @@ async function fetchHistory() {
             return;
         }
 
-        $historyContent.innerHTML = `<div class="history-grid">${
-            projects.map(p => `
+        $historyContent.innerHTML = `<div class="history-grid">${projects.map(p => `
                 <div class="history-card" id="history-card-${p.id}" onclick="fetchProject(${p.id})">
                     <div class="history-card-title">${escapeHtml(p.title)}</div>
                     <div class="history-card-vibes">
@@ -835,7 +840,7 @@ async function fetchHistory() {
                     >✕</button>
                 </div>
             `).join('')
-        }</div>`;
+            }</div>`;
 
     } catch (err) {
         $historyContent.innerHTML = '<p style="color: var(--text-muted); text-align: center; padding: 2rem;">Failed to load history.</p>';
@@ -845,7 +850,7 @@ async function fetchHistory() {
 async function deleteProject(event, projectId) {
     // Prevent the card's onclick (fetchProject) from firing
     event.stopPropagation();
-    
+
     const $card = document.getElementById(`history-card-${projectId}`);
     if (!$card) return;
 
