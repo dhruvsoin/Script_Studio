@@ -45,8 +45,9 @@
                 <div class="form-group">
                     <input type="email" id="login-email" placeholder="Email address" required autocomplete="email">
                 </div>
-                <div class="form-group">
+                <div class="form-group password-group">
                     <input type="password" id="login-password" placeholder="Password" required autocomplete="current-password">
+                    <button type="button" class="password-toggle" data-target="login-password" aria-label="Toggle password visibility">SHOW</button>
                 </div>
                 <button type="submit" class="auth-btn"><span>Sign In →</span></button>
             </form>
@@ -56,8 +57,9 @@
                 <div class="form-group">
                     <input type="email" id="register-email" placeholder="Email address" required autocomplete="email">
                 </div>
-                <div class="form-group">
+                <div class="form-group password-group">
                     <input type="password" id="register-password" placeholder="Password (min. 6 chars)" minlength="6" required autocomplete="new-password">
+                    <button type="button" class="password-toggle" data-target="register-password" aria-label="Toggle password visibility">SHOW</button>
                 </div>
                 <button type="submit" class="auth-btn"><span>Create Account →</span></button>
             </form>
@@ -110,7 +112,6 @@
                 id="script-input"
                 class="script-input"
                 placeholder="morning routine but chaotic — spill coffee, late for work, existential crisis in the shower..."
-                oninput="updateGenerateButton()"
             ></textarea>
         </div>
 

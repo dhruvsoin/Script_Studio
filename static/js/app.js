@@ -194,7 +194,21 @@ function showProfileSetupScreen() {
 function switchAuthTab(tab) {
     $authError.textContent = '';
     $authSuccess.textContent = '';
+    
+    // Clear inputs in both forms when toggling tabs
+    if ($loginForm) $loginForm.reset();
+    if ($registerForm) $registerForm.reset();
 
+    // Reset password inputs visibility toggles back to password state
+    document.querySelectorAll('.password-toggle').forEach(btn => {
+        const targetId = btn.dataset.target;
+        const $input = document.getElementById(targetId);
+        if ($input) {
+            $input.type = 'password';
+            btn.textContent = 'SHOW';
+        }
+    });
+    
     if (tab === 'login') {
         $tabLogin.classList.add('active');
         $tabRegister.classList.remove('active');
@@ -613,7 +627,7 @@ function renderRefinedScript(script, projectId) {
     const text = script || '—';
     const durationLabel = estimateDuration(text);
     const durationBadge = durationLabel
-        ? `<span class="duration-badge">⏱ ${durationLabel}</span>`
+        ? `<span class="duration-badge">${durationLabel}</span>`
         : '';
     return createSection('Refined Script', 2, `<p class="refined-text">${escapeHtml(text)}</p>`, text, 'Copy', 'refined_script', projectId, durationBadge);
 }
@@ -1019,6 +1033,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Register Vibe Pills Click Listeners
     document.querySelectorAll('.vibe-pill').forEach(pill => {
         pill.addEventListener('click', () => toggleVibe(pill));
+    });
+
+    // Register Password Visibility Toggle Event Listeners
+    document.querySelectorAll('.password-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const targetId = btn.dataset.target;
+            const $input = document.getElementById(targetId);
+            if ($input) {
+                if ($input.type === 'password') {
+                    $input.type = 'text';
+                    btn.textContent = 'HIDE';
+                } else {
+                    $input.type = 'password';
+                    btn.textContent = 'SHOW';
+                }
+            }
+        });
     });
 
     // Register Input Listeners
