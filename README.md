@@ -37,14 +37,141 @@ Script Studio is built with a bespoke design system featuring:
 
 ---
 
-## 🛠️ Tech Stack
+## 🏗️ Technical Architecture & System Flows
 
-- **Backend**: Python 3.11+, Flask (WSGI serving)
-- **Frontend**: Vanilla HTML, CSS, JS
-- **Authentication**: Supabase Auth (JWT payload validation)
-- **Database**: SQLite (local) / PostgreSQL (production) via `psycopg2-binary`
-- **AI Inference**: Groq SDK (`llama-3.3-70b-versatile`)
-- **Package Manager**: `uv`
+### High-Level System Diagram
+
+```mermaid
+graph TD
+    Client[🖥️ Browser SPA] -->|1. Auth Redirect| Supabase[🔑 Supabase Auth]
+    Supabase -->|2. Return JWT| Client
+    Client -->|3. API Call + Bearer JWT| Flask[🐍 Flask Backend]
+    
+    subgraph Flask Server [app.py]
+        Auth[requires_auth Middleware] --> Limits[Rate Limiter]
+        Limits --> Handlers[Route Handlers]
+        Handlers --> GroqSDK[Groq SDK]
+        Handlers --> DBConnector[db.py Connector]
+    end
+
+    GroqSDK -->|4. LPU Chat Stream| Groq[⚡ Groq Cloud Llama 3.3]
+    DBConnector -->|5. SQL Query| CloudDB[(🐘 Neon PostgreSQL)]
+    DBConnector -->|5. Local SQL| LocalDB[(📁 SQLite WAL Mode)]
+```
+
+### Complete Request Lifecycle (Generation Stream)
+
+```mermaid
+sequenceDiagram
+    actor User as 👤 Creator
+    participant Browser as 🖥️ Browser (app.js)
+    participant Flask as 🐍 Flask Backend (app.py)
+    participant Groq as ⚡ Groq Cloud API
+    participant DB as 💾 Database (Postgres/SQLite)
+
+    User->>Browser: Enter script + vibes + click Generate
+    Browser->>Flask: POST /generate {script, vibes} [Auth: Bearer JWT]
+    Flask->>Flask: Authenticate JWT (extract user_id, check leeway)
+    Flask->>Flask: Verify Rate Limit (max 5/min per user_id)
+    
+    Flask->>Groq: ChatCompletion.create(model, messages, stream=True)
+    activate Flask
+    Groq-->>Flask: Text Tokens Stream
+    Flask-->>Browser: Stream Chunks (stream_with_context)
+    Browser->>Browser: Parse chunks and render Typewriter output
+    deactivate Flask
+
+    alt Completion Complete
+        Flask->>DB: Save project (user_id, title, sections...)
+        DB-->>Flask: Return new project ID
+        Flask-->>Browser: Yield sentinel `__PROJECT_ID__:<id>`
+        Browser->>Browser: Enable Copy options and link history card
+    else Error Encountered Mid-Stream
+        Flask-->>Browser: Yield sentinel `__ERROR__:<message>`
+        Browser->>Browser: Stop stream and display error banner
+    end
+```
+
+---
+
+## 🔑 JWT Authentication Lifecycle & Verification
+
+To protect user privacy, the backend requires authentication on all write and read API routes using Supabase-generated JSON Web Tokens (JWT).
+
+- **Local Mode Bypass**: If no Supabase environment keys are specified in `.env`, the app bypasses authentication, hardcoding `g.user_id = 'local_default'` to support local development.
+- **Token Extraction**: Reads `Authorization: Bearer <JWT>` header on incoming requests.
+- **Algorithm Check**: Parses the JWT header using `jwt.get_unverified_header(token)` to detect the signing format:
+  - *Asymmetric (`RS256`/`ES256`)*: Fetches public keys from Supabase's JWKS endpoint (`/.well-known/jwks.json`) and caches keys in `PyJWKClient`.
+  - *Symmetric (`HS256`)*: Verifies signature using the local secret `SUPABASE_JWT_SECRET`.
+- **Clock-Skew Leeway**: Decodes with `leeway=60` to prevent JWT expiration errors arising from network delay or small server time drifts.
+- **Token Auto-Refresh Interceptor**: The frontend `apiFetch` wrapper captures `401 Unauthorized` responses and runs a silent session refresh using `supabaseClient.auth.refreshSession()`. If successful, it retries the original request seamlessly.
+
+---
+
+## 🐘 Database Schema
+
+The database supports SQLite locally and PostgreSQL in production. The connection manager recycling executes inside a request context hook (`get_db` / `close_db`).
+
+```sql
+-- Profiles Table
+CREATE TABLE IF NOT EXISTS profiles (
+    user_id     VARCHAR(255) PRIMARY KEY, -- Matches Supabase Auth UUID
+    full_name   VARCHAR(255) NOT NULL,
+    role        VARCHAR(255) NOT NULL
+);
+
+-- Projects Table
+CREATE TABLE IF NOT EXISTS projects (
+    id          SERIAL PRIMARY KEY,
+    user_id     VARCHAR(255) NOT NULL,
+    title       VARCHAR(255) NOT NULL,
+    raw_script  TEXT NOT NULL,
+    vibes       TEXT NOT NULL,            -- JSON array format
+    hook        TEXT,
+    refined     TEXT,
+    shot_list   TEXT,                     -- JSON format
+    onscreen    TEXT,                     -- JSON format
+    dialogue    TEXT,                     -- JSON format
+    captions    TEXT,                     -- JSON format
+    hashtags    TEXT,                     -- JSON format
+    keywords    TEXT,                     -- JSON format
+    created_at  TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_user ON projects (user_id);
+```
+
+---
+
+## ⚡ API Endpoints Contract
+
+### Public Routes
+- `GET /` - Serves the frontend SPA (`index.html`).
+- `GET /config` - Exposes Supabase public parameters and status (`auth_enabled`, `supabase_url`, `supabase_anon_key`).
+
+### Private Routes (Requires JWT Authorization)
+
+| Method | Path | Request Body | Response | Authorization | Status Codes |
+|---|---|---|---|---|---|
+| `GET` | `/profile` | — | Display name and creator role | Bearer JWT | 200, 401 |
+| `POST` | `/profile` | `{"full_name", "role"}` | `{"success": true}` | Bearer JWT | 200, 400, 401 |
+| `POST` | `/generate` | `{"script", "vibes"}` | Streaming token segments | Bearer JWT | 200, 400, 401, 429, 502 |
+| `POST` | `/regenerate/<id>`| `{"section"}` | `{"<section>": "<new_val>"}` | Bearer JWT | 200, 400, 401, 404, 429, 500 |
+| `GET` | `/history` | — | User's project card summaries | Bearer JWT | 200, 401 |
+| `GET` | `/project/<id>`| — | Full project details JSON | Bearer JWT | 200, 401, 404 |
+| `DELETE`| `/project/<id>`| — | Empty response | Bearer JWT | 204, 401, 404 |
+
+---
+
+## 🛡️ Security Controls
+
+- **Rate Limiting**: Integrated `flask-limiter`. Requests are dynamically limited per user (5 reqs/min for generates; 10 reqs/min for regenerates; 20 reqs/min for profiles).
+- **Request Size Limiting**: `MAX_CONTENT_LENGTH` is set to `16 KB` to avoid payload-based memory consumption.
+- **Response Headers**:
+  - `X-Frame-Options: DENY` (anti-clickjacking)
+  - `X-Content-Type-Options: nosniff` (anti-MIME type sniffing)
+  - `Referrer-Policy: strict-origin-when-cross-origin`
+  - `Content-Security-Policy` (strict sources restriction)
 
 ---
 
@@ -91,8 +218,3 @@ Gunicorn is used to serve the application concurrently.
 ```bash
 gunicorn app:app --workers 2 --timeout 120 --bind 0.0.0.0:$PORT
 ```
-
----
-
-## 🏗️ Technical Architecture details
-For a detailed guide on the system design, JWT token validation pipeline, streaming error sentinels, and database migrations, check out [ARCHITECTURE.md](file:///c:/Projects/Script%20Studio/ARCHITECTURE.md).
