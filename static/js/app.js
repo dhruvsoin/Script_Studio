@@ -1001,13 +1001,27 @@ async function fetchProject(id) {
 
         const project = await response.json();
 
+        const safeArray = (data) => {
+            if (!data) return [];
+            if (Array.isArray(data)) return data;
+            if (typeof data === 'string') {
+                try {
+                    const parsed = JSON.parse(data);
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch (e) {
+                    return [];
+                }
+            }
+            return [];
+        };
+
         $historyContent.innerHTML = `
             <a href="#" class="back-link" onclick="fetchHistory(); return false;">← Back to History</a>
             <h2 class="detail-title">${escapeHtml(project.title)}</h2>
             <div class="detail-meta">
                 ${formatDate(project.created_at)}
                 <span class="detail-meta-vibes">
-                    ${(project.vibes || []).map(v => `<span class="history-card-vibe">${escapeHtml(v)}</span>`).join('')}
+                    ${safeArray(project.vibes).map(v => `<span class="history-card-vibe">${escapeHtml(v)}</span>`).join('')}
                 </span>
             </div>
             <div id="detail-output" class="output-area visible"></div>
@@ -1017,12 +1031,12 @@ async function fetchProject(id) {
         const outputData = {
             hook: project.hook,
             refined_script: project.refined,
-            shot_list: project.shot_list,
-            onscreen_text: project.onscreen,
-            dialogue_notes: project.dialogue,
-            captions: project.captions,
-            hashtags: project.hashtags,
-            keywords: project.keywords,
+            shot_list: safeArray(project.shot_list),
+            onscreen_text: safeArray(project.onscreen),
+            dialogue_notes: safeArray(project.dialogue),
+            captions: safeArray(project.captions),
+            hashtags: safeArray(project.hashtags),
+            keywords: safeArray(project.keywords),
         };
 
         $detailOutput.innerHTML = '';

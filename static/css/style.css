@@ -1408,3 +1408,54 @@ h1, h2, h3 {
     border-color: rgba(255, 255, 255, 0.3);
 }
 
+/* ─── Mobile Responsiveness ─────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+    .navbar {
+        flex-direction: column;
+        padding: 1.25rem 1rem;
+        gap: 1rem;
+    }
+    
+    .navbar-right {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 1rem;
+    }
+
+    .navbar-links {
+        gap: 1rem;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .hero-title {
+        font-size: clamp(2.5rem, 12vw, 4rem);
+    }
+    
+    .hero-features {
+        gap: 1.25rem;
+        flex-direction: column;
+        align-items: center;
+    }
+    
+    .container {
+        padding: 0 1rem;
+    }
+    
+    .header h1 {
+        font-size: 2.5rem;
+    }
+    
+    .header::before, .hero-section::before {
+        display: none; /* Prevent horizontal overflow on mobile */
+    }
+    
+    .studio-header h2 {
+        font-size: 2rem;
+    }
+    
+    .history-card {
+        padding: 1.25rem;
+    }
+}
+
