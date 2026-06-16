@@ -24,6 +24,7 @@ Built with a **premium, dynamic Light & Dark aesthetic**, zero heavy JS framewor
 - **Abuse Prevention**: Integrated user-scoped rate limiting (5 reqs/min for generates, 10 reqs/min for regenerates) via `flask-limiter`.
 - **Typewriter Token Streaming**: Real-time word-by-word token streaming for instant responsiveness, backed by mid-stream JSON error-sentinel recovery.
 - **Targeted Regeneration**: Refresh icon next to each section allows rebuilding specific segments while leaving the rest of your script untouched.
+- **Video Duration Estimation**: Automatic duration badge calculation on generated scripts (e.g., "≈ 60s") to help creators hit optimal platform-specific runtimes.
 
 ---
 
@@ -33,6 +34,7 @@ CreatorOS is built with a bespoke, fully responsive design system featuring:
 - **Dynamic Light and Dark Modes** with a seamless, state-persisted toggle.
 - **Glassmorphism elements** (blurred backdrops) for a sleek, modern interface.
 - **Typography** blending Outfit (clean headers), Inter (highly readable body text), and elegant DM Serif Display accents.
+- **Mobile Responsiveness**: Fluid layouts and `@media` query breakpoints ensure the studio, timeline, and navigation stack perfectly on phones and tablets.
 - **Zero UI Frameworks**: Built using pure vanilla CSS variables, Grid, and Flexbox for sub-millisecond page load times.
 
 ---
@@ -100,7 +102,7 @@ To protect user privacy, the backend requires authentication on all write and re
 
 - **Local Mode Bypass**: If no Clerk environment keys are specified in `.env`, the app bypasses authentication, hardcoding `g.user_id = 'local_default'` to support local development.
 - **Token Extraction**: Reads `Authorization: Bearer <JWT>` header on incoming requests.
-- **Verification**: Fetches public keys from Clerk's JWKS endpoint (`/.well-known/jwks.json`) and verifies the JWT signature asymmetrically using `PyJWKClient` and `PyJWT` (RS256/ES256).
+- **Verification**: Fetches public keys from Clerk's JWKS endpoint (`/.well-known/jwks.json`) and verifies the JWT signature asymmetrically using `PyJWKClient` and `PyJWT` (RS256/ES256). Token issuer verification is deliberately bypassed to ensure robust support for cross-domain production deployments (e.g. Render/Vercel mismatches).
 - **Clock-Skew Leeway**: Decodes with `leeway=60` to prevent JWT expiration errors arising from network delay or small server time drifts.
 - **Session Token Refresh**: Handles session refresh automatically on the frontend client side via the ClerkJS SDK, retrieving fresh JWTs on demand before calling backend APIs.
 
