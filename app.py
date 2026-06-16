@@ -176,8 +176,7 @@ def requires_auth(f):
                 token,
                 signing_key.key,
                 algorithms=[alg],
-                options={"verify_aud": False},
-                issuer=frontend_url,
+                options={"verify_aud": False, "verify_iss": False},
                 leeway=60
             )
                 
@@ -186,6 +185,9 @@ def requires_auth(f):
             return jsonify({"error": "Token has expired"}), 401
         except jwt.InvalidTokenError as e:
             return jsonify({"error": f"Invalid token: {str(e)}"}), 401
+        except Exception as e:
+            print(f"Clerk verification error: {e}")
+            return jsonify({"error": f"Authentication failed: {str(e)}"}), 401
 
         return f(*args, **kwargs)
     return decorated
