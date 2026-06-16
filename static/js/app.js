@@ -182,17 +182,43 @@ async function initAuth() {
                 }
             });
 
-            // Listen to auth state changes
-            clerkClient.addListener(async ({ user }) => {
+            // Handle Auth State
+            let lastUserId = undefined;
+
+            const handleAuthState = async (user) => {
+                const currentUserId = user ? user.id : null;
+                const isCallback = window.location.href.includes('sso-callback');
+                
+                if (currentUserId === lastUserId && !isCallback) return; // Prevent double-execution
+                lastUserId = currentUserId;
+
                 if (user) {
                     $authView.classList.add('hidden');
                     $navSignoutWrapper.classList.remove('hidden');
                     $navSigninWrapper.classList.add('hidden');
+                    
+                    // Clean up the URL if we just finished an SSO callback
+                    if (isCallback) {
+                        history.replaceState(null, null, window.location.pathname);
+                    }
+                    
                     await checkProfile();
                 } else {
                     $navProfileGreeting.classList.add('hidden');
-                    showHome();
+                    if (isCallback) {
+                        showAuthScreen();
+                    } else {
+                        showHome();
+                    }
                 }
+            };
+
+            // 1. Check immediately after load
+            await handleAuthState(clerkClient.user);
+
+            // 2. Listen to future auth state changes
+            clerkClient.addListener(async ({ user }) => {
+                await handleAuthState(user);
             });
         } else {
             // Local Mode — disable auth and profile setups

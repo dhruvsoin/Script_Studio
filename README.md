@@ -1,8 +1,8 @@
-# 🎬 Script Studio — AI Reel Copilot
+# 🎬 CreatorOS — AI Reel Copilot
 
-Script Studio is a local and cloud-ready, AI-powered creator copilot for Instagram Reels, TikToks, and YouTube Shorts. Paste your rough script or idea, pick your vibes, and generate a comprehensive, production-ready creator pack in seconds.
+CreatorOS is a local and cloud-ready, AI-powered creator copilot for Instagram Reels, TikToks, and YouTube Shorts. Paste your rough script or idea, pick your vibes, and generate a comprehensive, production-ready creator pack in seconds.
 
-Built with an unapologetic **dark Brutalist editorial aesthetic**, zero heavy JS frameworks, and lightning-fast Groq LPU inference.
+Built with a **premium, dynamic Light & Dark aesthetic**, zero heavy JS frameworks, and lightning-fast Groq LPU inference.
 
 ---
 
@@ -27,12 +27,12 @@ Built with an unapologetic **dark Brutalist editorial aesthetic**, zero heavy JS
 
 ---
 
-## 🎨 Visual Design: Dark Brutalist Editorial
+## 🎨 Visual Design: Premium Light & Dark Themes
 
-Script Studio is built with a bespoke design system featuring:
-- **Off-white and black colors** (fully monochrome aesthetic).
-- **Thick black solid borders** (`border: 3px solid #000000`) and flat block offsets (`box-shadow: 4px 4px 0px #000000`).
-- **Typography** blending Outfit (clean headers) and Inter (highly readable body text) from Google Fonts CDN.
+CreatorOS is built with a bespoke, fully responsive design system featuring:
+- **Dynamic Light and Dark Modes** with a seamless, state-persisted toggle.
+- **Glassmorphism elements** (blurred backdrops) for a sleek, modern interface.
+- **Typography** blending Outfit (clean headers), Inter (highly readable body text), and elegant DM Serif Display accents.
 - **Zero UI Frameworks**: Built using pure vanilla CSS variables, Grid, and Flexbox for sub-millisecond page load times.
 
 ---
