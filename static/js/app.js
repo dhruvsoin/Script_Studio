@@ -1,5 +1,5 @@
 /**
- * app.js — Frontend logic for Script Studio.
+ * app.js — Frontend logic for CreatorOS.
  *
  * Handles: authentication state, dynamic views (Auth vs Profile vs Generator vs History),
  * onboarding profile setup, custom vibe selector, typewriter stream rendering,
@@ -22,11 +22,16 @@ const $generateBtn = document.getElementById('generate-btn');
 const $loadingBar = document.getElementById('loading-bar');
 const $errorMsg = document.getElementById('error-msg');
 const $outputArea = document.getElementById('output-area');
+const $homeView = document.getElementById('home-view');
 const $generatorView = document.getElementById('generator-view');
 const $historyView = document.getElementById('history-view');
 const $historyContent = document.getElementById('history-content');
+const $navHome = document.getElementById('nav-home');
 const $navCreate = document.getElementById('nav-create');
 const $navHistory = document.getElementById('nav-history');
+const $navSigninWrapper = document.getElementById('nav-signin-wrapper');
+const $navSignin = document.getElementById('nav-signin');
+const $heroGetStarted = document.getElementById('hero-get-started');
 
 // Auth DOM
 const $authView = document.getElementById('auth-view');
@@ -92,7 +97,8 @@ async function initAuth() {
                     const script = document.createElement('script');
                     script.setAttribute('data-clerk-publishable-key', config.clerk_publishable_key);
                     script.async = true;
-                    script.src = `https://cdn.jsdelivr.net/npm/@clerk/clerk-js@latest/dist/clerk.browser.js`;
+                    script.crossOrigin = 'anonymous';
+                    script.src = 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@5/dist/clerk.browser.js';
                     script.addEventListener('load', resolve);
                     script.addEventListener('error', reject);
                     document.body.appendChild(script);
@@ -101,42 +107,76 @@ async function initAuth() {
 
             clerkClient = window.Clerk;
 
-            // Initialize ClerkJS with Brutalist UI theme variables
+            // Initialize ClerkJS with CSS variables for dynamic theming
             await clerkClient.load({
                 appearance: {
                     variables: {
-                        colorPrimary: '#5b40f5', // electric violet
-                        colorBackground: '#141414', // dark surface
-                        colorText: '#f0ede6',
-                        colorInputBackground: '#0d0d0d',
-                        colorInputText: '#f0ede6',
-                        borderRadius: '0px', // Flat brutalist
+                        colorPrimary: 'var(--text)',
+                        colorBackground: 'transparent',
+                        colorText: 'var(--text)',
+                        colorInputBackground: 'var(--border)',
+                        colorInputText: 'var(--text)',
+                        borderRadius: '16px',
                     },
                     elements: {
                         card: {
-                            border: '1px solid rgba(240,237,230,0.1)',
-                            borderRadius: '0px',
-                            boxShadow: 'none',
+                            background: 'var(--ink-2)',
+                            backdropFilter: 'blur(16px)',
+                            WebkitBackdropFilter: 'blur(16px)',
+                            border: '1px solid var(--border)',
+                            boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.25)',
                         },
                         headerTitle: {
                             fontFamily: 'DM Serif Display, Georgia, serif',
                             fontStyle: 'italic',
-                            textTransform: 'uppercase',
+                            fontSize: '1.8rem',
+                            color: 'var(--text)'
                         },
                         headerSubtitle: {
-                            color: 'rgba(240,237,230,0.45)',
+                            color: 'var(--text-muted)',
                         },
-                        socialButtonsIconButton: {
-                            borderRadius: '0px',
+                        socialButtonsBlockButton: {
+                            backgroundColor: 'transparent',
+                            border: '1px solid var(--border-mid)',
+                            color: 'var(--text)'
+                        },
+                        socialButtonsBlockButtonText: {
+                            color: 'var(--text)'
                         },
                         formButtonPrimary: {
-                            borderRadius: '0px',
+                            background: 'var(--text)',
+                            color: 'var(--ink)',
+                            border: '1px solid var(--border)',
                             fontFamily: 'Space Mono, monospace',
                             textTransform: 'uppercase',
                         },
                         formFieldInput: {
-                            borderRadius: '0px',
-                            border: '1px solid rgba(240,237,230,0.1)',
+                            background: 'var(--border)',
+                            border: '1px solid var(--border-mid)',
+                            color: 'var(--text)'
+                        },
+                        footerActionLink: {
+                            color: 'var(--accent)'
+                        },
+                        footer: {
+                            background: 'var(--ink-2)',
+                        },
+                        footerActionText: {
+                            color: 'var(--text-muted)'
+                        }
+                    }
+                },
+                localization: {
+                    signIn: {
+                        start: {
+                            title: 'Sign in to CreatorOS',
+                            subtitle: 'Welcome back! Please sign in to continue'
+                        }
+                    },
+                    signUp: {
+                        start: {
+                            title: 'Join CreatorOS',
+                            subtitle: 'Create an account to generate viral packs'
                         }
                     }
                 }
@@ -147,10 +187,11 @@ async function initAuth() {
                 if (user) {
                     $authView.classList.add('hidden');
                     $navSignoutWrapper.classList.remove('hidden');
+                    $navSigninWrapper.classList.add('hidden');
                     await checkProfile();
                 } else {
                     $navProfileGreeting.classList.add('hidden');
-                    showAuthScreen();
+                    showHome();
                 }
             });
         } else {
@@ -158,16 +199,18 @@ async function initAuth() {
             $authView.classList.add('hidden');
             $profileSetupView.classList.add('hidden');
             $navSignoutWrapper.classList.add('hidden');
+            $navSigninWrapper.classList.add('hidden');
             $navProfileGreeting.classList.add('hidden');
-            showGenerator();
+            showHome();
         }
     } catch (err) {
         console.error("Failed to load auth config. Falling back to Local Mode:", err);
         $authView.classList.add('hidden');
         $profileSetupView.classList.add('hidden');
         $navSignoutWrapper.classList.add('hidden');
+        $navSigninWrapper.classList.add('hidden');
         $navProfileGreeting.classList.add('hidden');
-        showGenerator();
+        showHome();
     }
 }
 
@@ -208,14 +251,44 @@ async function checkProfile() {
     }
 }
 
+function showHome() {
+    $generatorView.classList.add('hidden');
+    $historyView.classList.add('hidden');
+    $profileSetupView.classList.add('hidden');
+    $authView.classList.add('hidden');
+    $homeView.classList.remove('hidden');
+    
+    $navHome.classList.add('active');
+    $navCreate.classList.remove('active');
+    $navHistory.classList.remove('active');
+
+    // Show navigation options
+    $navHome.parentElement.classList.remove('hidden');
+    
+    if (isAuthEnabled && clerkClient && clerkClient.user) {
+        $navCreate.parentElement.classList.remove('hidden');
+        $navHistory.parentElement.classList.remove('hidden');
+        $navSignoutWrapper.classList.remove('hidden');
+        $navSigninWrapper.classList.add('hidden');
+    } else {
+        $navCreate.parentElement.classList.add('hidden');
+        $navHistory.parentElement.classList.add('hidden');
+        $navSignoutWrapper.classList.add('hidden');
+        $navSigninWrapper.classList.remove('hidden');
+    }
+}
+
 function showAuthScreen() {
+    $homeView.classList.add('hidden');
     $generatorView.classList.add('hidden');
     $historyView.classList.add('hidden');
     $profileSetupView.classList.add('hidden');
     $authView.classList.remove('hidden');
     $navSignoutWrapper.classList.add('hidden');
+    $navSigninWrapper.classList.remove('hidden');
 
-    // Hide navigation options when logged out
+    // Hide navigation options when logging in
+    $navHome.parentElement.classList.add('hidden');
     $navCreate.parentElement.classList.add('hidden');
     $navHistory.parentElement.classList.add('hidden');
 
@@ -223,18 +296,24 @@ function showAuthScreen() {
     const container = document.getElementById('clerk-auth-container');
     if (container && clerkClient) {
         container.innerHTML = '';
-        clerkClient.mountSignIn(container);
+        clerkClient.mountSignIn(container, {
+            fallbackRedirectUrl: window.location.href,
+            signUpFallbackRedirectUrl: window.location.href
+        });
     }
 }
 
 function showProfileSetupScreen() {
+    $homeView.classList.add('hidden');
     $generatorView.classList.add('hidden');
     $historyView.classList.add('hidden');
     $authView.classList.add('hidden');
     $profileSetupView.classList.remove('hidden');
     $navSignoutWrapper.classList.remove('hidden');
+    $navSigninWrapper.classList.add('hidden');
 
     // Hide navigation links until profile is completed
+    $navHome.parentElement.classList.add('hidden');
     $navCreate.parentElement.classList.add('hidden');
     $navHistory.parentElement.classList.add('hidden');
 }
@@ -291,34 +370,44 @@ async function handleSignOut() {
 // ─── View Switching ───────────────────────────────────────────────────────────
 
 function showGenerator() {
+    $homeView.classList.add('hidden');
     $authView.classList.add('hidden');
     $profileSetupView.classList.add('hidden');
-    $generatorView.classList.remove('hidden');
     $historyView.classList.add('hidden');
+    $generatorView.classList.remove('hidden');
+    
+    $navHome.classList.remove('active');
     $navCreate.classList.add('active');
     $navHistory.classList.remove('active');
 
     // Show navigation options when logged in
+    $navHome.parentElement.classList.remove('hidden');
     $navCreate.parentElement.classList.remove('hidden');
     $navHistory.parentElement.classList.remove('hidden');
     if (isAuthEnabled) {
         $navSignoutWrapper.classList.remove('hidden');
+        $navSigninWrapper.classList.add('hidden');
     }
 }
 
 function showHistory() {
+    $homeView.classList.add('hidden');
     $authView.classList.add('hidden');
     $profileSetupView.classList.add('hidden');
     $generatorView.classList.add('hidden');
     $historyView.classList.remove('hidden');
+    
+    $navHome.classList.remove('active');
     $navCreate.classList.remove('active');
     $navHistory.classList.add('active');
 
     // Show navigation options when logged in
+    $navHome.parentElement.classList.remove('hidden');
     $navCreate.parentElement.classList.remove('hidden');
     $navHistory.parentElement.classList.remove('hidden');
     if (isAuthEnabled) {
         $navSignoutWrapper.classList.remove('hidden');
+        $navSigninWrapper.classList.add('hidden');
     }
     fetchHistory();
 }
@@ -949,7 +1038,14 @@ function escapeJs(str) {
 function formatDate(dateStr) {
     if (!dateStr) return '';
     try {
-        const date = new Date(dateStr + 'Z'); // Treat as UTC
+        let parseStr = dateStr;
+        // If the date string doesn't have a timezone indicator (Z or +/- offset), append Z to treat as UTC
+        if (!parseStr.endsWith('Z') && !parseStr.match(/[\+\-]\d{2}:?\d{2}$/)) {
+            parseStr += 'Z';
+        }
+        const date = new Date(parseStr);
+        if (isNaN(date.getTime())) return 'Invalid Date';
+
         const now = new Date();
         const diffMs = now - date;
         const diffMins = Math.floor(diffMs / 60000);
@@ -971,11 +1067,49 @@ function formatDate(dateStr) {
 // ─── Init ─────────────────────────────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', async () => {
+    // ─── Theme Management ────────────────────────────────────────────────────────
+    const $themeToggle = document.getElementById('theme-toggle');
+    const $themeIconSun = document.getElementById('theme-icon-sun');
+    const $themeIconMoon = document.getElementById('theme-icon-moon');
+
+    const savedTheme = localStorage.getItem('creator-theme');
+    const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+    let isLightMode = savedTheme === 'light' || (!savedTheme && prefersLight);
+
+    function applyTheme() {
+        if (isLightMode) {
+            document.documentElement.setAttribute('data-theme', 'light');
+            $themeIconSun.classList.add('hidden');
+            $themeIconMoon.classList.remove('hidden');
+        } else {
+            document.documentElement.removeAttribute('data-theme');
+            $themeIconMoon.classList.add('hidden');
+            $themeIconSun.classList.remove('hidden');
+        }
+    }
+
+    // Apply initially
+    applyTheme();
+
+    if ($themeToggle) {
+        $themeToggle.addEventListener('click', () => {
+            isLightMode = !isLightMode;
+            localStorage.setItem('creator-theme', isLightMode ? 'light' : 'dark');
+            applyTheme();
+        });
+    }
+
     // Register Navigation Event Listeners
     const $navCreate = document.getElementById('nav-create');
     const $navHistory = document.getElementById('nav-history');
     const $navSignout = document.getElementById('nav-signout');
 
+    if ($navHome) {
+        $navHome.addEventListener('click', (e) => {
+            e.preventDefault();
+            showHome();
+        });
+    }
     if ($navCreate) {
         $navCreate.addEventListener('click', (e) => {
             e.preventDefault();
@@ -986,6 +1120,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         $navHistory.addEventListener('click', (e) => {
             e.preventDefault();
             showHistory();
+        });
+    }
+    if ($navSignin) {
+        $navSignin.addEventListener('click', (e) => {
+            e.preventDefault();
+            showAuthScreen();
+        });
+    }
+    if ($heroGetStarted) {
+        $heroGetStarted.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (isAuthEnabled && clerkClient && clerkClient.user) {
+                showGenerator();
+            } else {
+                showAuthScreen();
+            }
         });
     }
     if ($navSignout) {

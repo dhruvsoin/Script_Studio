@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Script Studio — AI Reel Copilot</title>
+    <title>CreatorOS — AI Reel Copilot</title>
     <meta name="description" content="Paste your rough script, pick your vibe, and get a complete production-ready creator pack in seconds.">
 
     <!-- Google Fonts: DM Serif Display + Space Mono + DM Sans -->
@@ -16,18 +16,40 @@
 </head>
 <body>
 
-    <!-- ─── Navigation ─────────────────────────────────────────────────── -->
     <nav class="navbar">
-        <span class="navbar-brand">Script Studio</span>
+        <a href="#" class="navbar-brand">Creator<span class="brand-os">OS</span></a>
         <div class="navbar-right">
+            <button id="theme-toggle" class="theme-toggle" title="Toggle Light Mode" aria-label="Toggle Light Mode">
+                <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+            </button>
             <span id="nav-profile-greeting" class="profile-greeting hidden"></span>
             <ul class="navbar-links">
-                <li><a href="#" id="nav-create" class="active">Create</a></li>
-                <li><a href="#" id="nav-history">History</a></li>
+                <li><a href="#" id="nav-home" class="active">Home</a></li>
+                <li id="nav-create-wrapper" class="hidden"><a href="#" id="nav-create">Create</a></li>
+                <li id="nav-history-wrapper" class="hidden"><a href="#" id="nav-history">History</a></li>
+                <li id="nav-signin-wrapper"><a href="#" id="nav-signin" class="btn-nav">Sign In</a></li>
                 <li id="nav-signout-wrapper" class="hidden"><a href="#" id="nav-signout">Sign Out</a></li>
             </ul>
         </div>
     </nav>
+
+    <!-- ─── Home View ──────────────────────────────────────────────────── -->
+    <section id="home-view" class="container">
+        <div class="hero-section">
+            <h1 class="hero-title">From <br><em>Rough Idea</em> <br>to <span class="accent-word">Viral Pack.</span></h1>
+            <p class="hero-subtitle">Paste your rough script, pick your vibe, and get a complete production-ready creator pack with hooks, shot lists, and captions in seconds.</p>
+            <div class="hero-actions">
+                <button id="hero-get-started" class="btn-glow">Get Started for Free →</button>
+            </div>
+            
+            <div class="hero-features">
+                <div class="feature-item"><span class="feature-icon">✨</span> Scroll-stopping Hooks</div>
+                <div class="feature-item"><span class="feature-icon">🎥</span> Director's Shot List</div>
+                <div class="feature-item"><span class="feature-icon">💬</span> Captions & Hashtags</div>
+            </div>
+        </div>
+    </section>
 
     <!-- ─── Auth View ──────────────────────────────────────────────────── -->
     <section id="auth-view" class="container hidden">
@@ -66,11 +88,11 @@
     </section>
 
     <!-- ─── Generator View ─────────────────────────────────────────────── -->
-    <section id="generator-view" class="container">
+    <section id="generator-view" class="container hidden">
 
-        <div class="header">
-            <h1>Rough<br><em>Idea.</em><br><span class="accent-word">Viral</span><br>Pack.</h1>
-            <p class="tagline">Paste your script. Pick a vibe. Get hook, shots, captions &amp; hashtags — the whole pack.</p>
+        <div class="studio-header">
+            <h2>Creator Studio</h2>
+            <p class="tagline">Generate your next viral pack.</p>
         </div>
 
         <!-- Script Input -->

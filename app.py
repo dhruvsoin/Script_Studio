@@ -63,6 +63,7 @@ def add_security_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     
     clerk_api = os.environ.get("CLERK_FRONTEND_API", "")
     clerk_connect = f"https://{clerk_api}" if clerk_api and not clerk_api.startswith("http") else clerk_api
@@ -70,11 +71,13 @@ def add_security_headers(response):
     
     response.headers['Content-Security-Policy'] = (
         "default-src 'self'; "
-        "script-src 'self' https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
+        f"script-src 'self' blob: https://cdn.jsdelivr.net https://cdn.tailwindcss.com https://*.clerk.accounts.dev{clerk_connect_src}; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data: https://img.clerk.com; "
-        f"connect-src 'self' https://*.clerk.accounts.dev https://api.clerk.com{clerk_connect_src};"
+        f"connect-src 'self' https://*.clerk.accounts.dev https://api.clerk.com https://clerk-telemetry.com{clerk_connect_src}; "
+        "worker-src 'self' blob:; "
+        "child-src 'self' blob:;"
     )
     return response
 
@@ -390,7 +393,7 @@ def regenerate(project_id):
     user_role = profile["role"] if profile else "Content Creator"
 
     # Define prompts for single section rewrite
-    regen_system_prompt = f"""You are Script Studio, an expert {user_role} content strategist.
+    regen_system_prompt = f"""You are CreatorOS, an expert {user_role} content strategist.
 Your job is to regenerate ONLY the "{section}" section of a creator pack based on the original rough script and current project details.
 
 You MUST respond with a single JSON object containing exactly one key: "{section}".

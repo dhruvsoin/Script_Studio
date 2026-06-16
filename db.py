@@ -1,5 +1,5 @@
 """
-db.py — Database helper module for Script Studio.
+db.py — Database helper module for CreatorOS.
 
 Provides request-scoped database connections (supporting SQLite locally and PostgreSQL 
 in production) and CRUD operations scoped by user_id for multi-tenancy.
@@ -199,7 +199,13 @@ def get_all_projects(user_id: str) -> list[dict]:
         project = dict(row)
         # Parse vibes from JSON string if it is a string
         if isinstance(project['vibes'], str):
-            project['vibes'] = json.loads(project['vibes'])
+            try:
+                project['vibes'] = json.loads(project['vibes'])
+            except Exception:
+                project['vibes'] = []
+        # Convert datetime to ISO string
+        if project.get('created_at'):
+            project['created_at'] = project['created_at'].isoformat()
         projects.append(project)
     return projects
 
@@ -235,7 +241,14 @@ def get_project(user_id: str, project_id: int) -> dict | None:
                    'captions', 'hashtags', 'keywords']
     for field in json_fields:
         if project.get(field) and isinstance(project[field], str):
-            project[field] = json.loads(project[field])
+            try:
+                project[field] = json.loads(project[field])
+            except Exception:
+                project[field] = [] if field in ['vibes', 'hashtags', 'keywords'] else None
+
+    # Convert datetime to ISO string
+    if project.get('created_at'):
+        project['created_at'] = project['created_at'].isoformat()
 
     return project
 
