@@ -626,7 +626,7 @@ async function handleGenerate() {
 function setLoading(on) {
     isGenerating = on;
     $generateBtn.disabled = on;
-    $generateBtn.textContent = on ? 'Generating...' : 'Generate Creator Pack';
+    $generateBtn.innerHTML = on ? '<span>Generating... ✨</span>' : '<span>Generate Creator Pack ✨</span>';
     $scriptInput.readOnly = on;
     $customVibeInput.readOnly = on;
 
@@ -1064,14 +1064,22 @@ async function fetchProject(id) {
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
 function escapeHtml(str) {
-    if (!str) return '';
+    if (str == null) return '';
+    str = String(str);
+    if (str === '[object Object]') {
+        try { str = JSON.stringify(str); } catch(e) {}
+    }
     const div = document.createElement('div');
     div.textContent = str;
     return div.innerHTML;
 }
 
 function escapeJs(str) {
-    if (!str) return '';
+    if (str == null) return '';
+    str = String(str);
+    if (str === '[object Object]') {
+        try { str = JSON.stringify(str); } catch(e) {}
+    }
     return str.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
 }
 
