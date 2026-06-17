@@ -786,7 +786,7 @@ function renderCaptions(captions, projectId) {
     const html = captions.map((cap, i) => `
         <div class="caption-card">
             <p class="caption-text">${escapeHtml(cap)}</p>
-            <button class="copy-btn" onclick="copyToClipboard(\`${escapeJs(cap)}\`, this)">Copy</button>
+            <button class="copy-btn" data-action="copy" data-copy-id="${storeText(cap)}">Copy</button>
         </div>
     `).join('');
 
@@ -823,10 +823,10 @@ function createSection(title, number, contentHtml, copyText, copyLabel, sectionK
 
     const actions = [];
     if (copyText) {
-        actions.push(`<button class="copy-btn" onclick="copyToClipboard(\`${escapeJs(copyText)}\`, this)">${copyLabel || 'Copy'}</button>`);
+        actions.push(`<button class="copy-btn" data-action="copy" data-copy-id="${storeText(copyText)}">${copyLabel || 'Copy'}</button>`);
     }
     if (projectId && sectionKey) {
-        actions.push(`<button class="rewrite-btn" onclick="handleRewrite('${sectionKey}', ${projectId})">↻ Rewrite</button>`);
+        actions.push(`<button class="rewrite-btn" data-action="rewrite" data-key="${sectionKey}" data-project="${projectId}">✨ Rewrite</button>`);
     }
 
     const actionsHtml = actions.length > 0
@@ -924,25 +924,23 @@ async function fetchHistory() {
         if (projects.length === 0) {
             $historyContent.innerHTML = `
                 <div class="history-empty">
-                    <p>No scripts yet</p>
-                    <a href="#" onclick="showGenerator(); return false;">Go create something →</a>
+                    <p style="color: var(--text-muted); margin-bottom: 2rem;">No scripts saved yet.</p>
+                    <a href="#" data-action="show-generator">Go create something ✨</a>
                 </div>
             `;
             return;
         }
 
         $historyContent.innerHTML = `<div class="history-grid">${projects.map(p => `
-                <div class="history-card" id="history-card-${p.id}" onclick="fetchProject(${p.id})">
+                <div class="history-card" id="history-card-${p.id}" data-action="fetch-project" data-id="${p.id}">
                     <div class="history-card-title">${escapeHtml(p.title)}</div>
                     <div class="history-card-vibes">
                         ${p.vibes.map(v => `<span class="history-card-vibe">${escapeHtml(v)}</span>`).join('')}
                     </div>
-                    <div class="history-card-date">${formatDate(p.created_at)}</div>
-                    <button 
-                        class="history-card-delete" 
-                        title="Delete project"
-                        onclick="deleteProject(event, ${p.id})"
-                    >✕</button>
+                    <div class="history-card-meta">
+                        <span>${formatDate(p.created_at)}</span>
+                        <button class="history-card-delete" data-action="delete-project" data-id="${p.id}" title="Delete Script">✕</button>
+                    </div>
                 </div>
             `).join('')
             }</div>`;
@@ -979,8 +977,8 @@ async function deleteProject(event, projectId) {
             if (grid && grid.children.length === 0) {
                 $historyContent.innerHTML = `
                     <div class="history-empty">
-                        <p>No scripts yet</p>
-                        <a href="#" onclick="showGenerator(); return false;">Go create something →</a>
+                        <p style="color: var(--text-muted); margin-bottom: 2rem;">No scripts saved yet.</p>
+                        <a href="#" data-action="show-generator">Go create something ✨</a>
                     </div>
                 `;
             }
@@ -1016,8 +1014,8 @@ async function fetchProject(id) {
         };
 
         $historyContent.innerHTML = `
-            <a href="#" class="back-link" onclick="fetchHistory(); return false;">← Back to History</a>
-            <h2 class="detail-title">${escapeHtml(project.title)}</h2>
+            <a href="#" class="back-link" data-action="fetch-history">← Back to History</a>
+            <h2 class="detail-title stagger-1">${escapeHtml(project.title)}</h2>
             <div class="detail-meta">
                 ${formatDate(project.created_at)}
                 <span class="detail-meta-vibes">
@@ -1074,13 +1072,16 @@ function escapeHtml(str) {
     return div.innerHTML;
 }
 
-function escapeJs(str) {
-    if (str == null) return '';
-    str = String(str);
-    if (str === '[object Object]') {
-        try { str = JSON.stringify(str); } catch(e) {}
+let textStore = new Map();
+function storeText(text) {
+    if (text == null) text = '';
+    text = String(text);
+    if (text === '[object Object]') {
+        try { text = JSON.stringify(text); } catch(e) {}
     }
-    return str.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
+    const id = `text_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    textStore.set(id, text);
+    return id;
 }
 
 function formatDate(dateStr) {
@@ -1200,6 +1201,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Register Input Listeners
     if ($customVibeInput) {
+        $customVibeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustomVibe();
+            }
+        });
         $customVibeInput.addEventListener('input', () => updateGenerateButton());
     }
     if ($scriptInput) {
