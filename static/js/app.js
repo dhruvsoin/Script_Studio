@@ -453,36 +453,15 @@ function toggleVibe(el) {
         el.classList.add('selected');
     }
 
-    saveVibes();
     updateGenerateButton();
 }
 
 function updateGenerateButton() {
     const hasScript = $scriptInput.value.trim().length > 0;
     const hasVibes = selectedVibes.size > 0 || $customVibeInput.value.trim().length > 0;
-    $generateBtn.disabled = !hasScript || !hasVibes || isGenerating;
-}
-
-function saveVibes() {
-    localStorage.setItem('lastVibes', JSON.stringify([...selectedVibes]));
-}
-
-function loadVibes() {
-    try {
-        const saved = JSON.parse(localStorage.getItem('lastVibes'));
-        if (Array.isArray(saved) && saved.length > 0) {
-            const pills = document.querySelectorAll('.vibe-pill');
-            saved.forEach(vibe => {
-                pills.forEach(pill => {
-                    if (pill.dataset.vibe === vibe) {
-                        selectedVibes.add(vibe);
-                        pill.classList.add('selected');
-                    }
-                });
-            });
-        }
-    } catch (e) {
-        // Ignore invalid localStorage
+    const $generateBtn = document.getElementById('generate-btn');
+    if ($generateBtn) {
+        $generateBtn.disabled = !hasScript || !hasVibes || isGenerating;
     }
 }
 
@@ -1224,7 +1203,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         $profileForm.addEventListener('submit', (e) => handleProfileSubmit(e));
     }
 
-    loadVibes();
     updateGenerateButton();
     await initAuth();
 
