@@ -1227,4 +1227,36 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadVibes();
     updateGenerateButton();
     await initAuth();
+
+    // ─── Global Event Delegation for Dynamic Elements ─────────────
+    document.body.addEventListener('click', (e) => {
+        const target = e.target.closest('[data-action]');
+        if (!target) return;
+
+        const action = target.getAttribute('data-action');
+
+        if (action === 'copy') {
+            const copyId = target.getAttribute('data-copy-id');
+            const text = textStore.get(copyId);
+            if (text != null) copyToClipboard(text, target);
+        } else if (action === 'rewrite') {
+            const key = target.getAttribute('data-key');
+            const pid = target.getAttribute('data-project');
+            handleRewrite(key, pid);
+        } else if (action === 'show-generator') {
+            e.preventDefault();
+            showGenerator();
+        } else if (action === 'fetch-project') {
+            const id = target.getAttribute('data-id');
+            fetchProject(id);
+        } else if (action === 'delete-project') {
+            e.preventDefault();
+            e.stopPropagation();
+            const id = target.getAttribute('data-id');
+            deleteProject(e, id);
+        } else if (action === 'fetch-history') {
+            e.preventDefault();
+            fetchHistory();
+        }
+    });
 });
