@@ -132,10 +132,8 @@ def get_jwks_client(jwks_url):
 
 def requires_auth(f):
     """
-    Decorator to protect routes with Clerk JWT validation.
-    
-    Verifies the RS256/ES256 signature using public keys fetched from Clerk's JWKS.
-    Bypassed if Clerk credentials are missing.
+    Decorator to verify Clerk JWT token from Authorization header or cookie.
+    If valid, sets g.user_id to the Clerk user ID.
     """
     @wraps(f)
     def decorated(*args, **kwargs):
