@@ -1408,6 +1408,19 @@ h1, h2, h3 {
     border-color: rgba(255, 255, 255, 0.3);
 }
 
+.navbar-links a.btn-signup {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    margin-left: 0.5rem;
+}
+
+.navbar-links a.btn-signup:hover {
+    background: #6a4ff5;
+    border-color: #6a4ff5;
+    color: #fff;
+}
+
 /* ─── Mobile Responsiveness ─────────────────────────────────────────────────── */
 @media (max-width: 768px) {
     .navbar {

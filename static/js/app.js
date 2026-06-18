@@ -75,7 +75,7 @@ async function apiFetch(url, options = {}) {
     if (response.status === 401 && isAuthEnabled && clerkClient) {
         console.warn("API returned 401. Session may have expired.");
         await clerkClient.signOut();
-        showAuthScreen();
+        window.location.hash = '#/signin';
         throw new Error("Session expired. Please log in again.");
     }
     return response;
@@ -197,16 +197,22 @@ async function initAuth() {
                     $navSignoutWrapper.classList.remove('hidden');
                     $navSigninWrapper.classList.add('hidden');
                     
-                    // Clean up the URL if we just finished an SSO callback
-                    if (isCallback) {
+                    // Clean up the URL (query params and hash)
+                    if (isCallback || window.location.hash.startsWith('#/sign')) {
                         history.replaceState(null, null, window.location.pathname);
                     }
                     
                     await checkProfile();
                 } else {
                     $navProfileGreeting.classList.add('hidden');
-                    if (isCallback) {
-                        showAuthScreen();
+                    
+                    const hash = window.location.hash;
+                    if (hash.startsWith('#/signup')) {
+                        showAuthScreen('signup');
+                    } else if (hash.startsWith('#/signin')) {
+                        showAuthScreen('signin');
+                    } else if (isCallback) {
+                        showAuthScreen('signin');
                     } else {
                         showHome();
                     }
@@ -269,7 +275,7 @@ async function checkProfile() {
         console.error("Failed to retrieve profile: ", err);
         if (isAuthEnabled && clerkClient) {
             if (!clerkClient.user) {
-                showAuthScreen();
+                window.location.hash = '#/signin';
                 return;
             }
         }
@@ -304,7 +310,7 @@ function showHome() {
     }
 }
 
-function showAuthScreen() {
+function showAuthScreen(mode = 'signin') {
     $homeView.classList.add('hidden');
     $generatorView.classList.add('hidden');
     $historyView.classList.add('hidden');
@@ -318,14 +324,25 @@ function showAuthScreen() {
     $navCreate.parentElement.classList.add('hidden');
     $navHistory.parentElement.classList.add('hidden');
 
-    // Mount Clerk prebuilt SignIn widget
+    // Mount Clerk prebuilt widget based on mode
     const container = document.getElementById('clerk-auth-container');
     if (container && clerkClient) {
         container.innerHTML = '';
-        clerkClient.mountSignIn(container, {
-            fallbackRedirectUrl: window.location.href,
-            signUpFallbackRedirectUrl: window.location.href
-        });
+        if (mode === 'signup') {
+            clerkClient.mountSignUp(container, {
+                routing: 'hash',
+                signInUrl: window.location.origin + '/#/signin',
+                fallbackRedirectUrl: window.location.origin,
+                signUpFallbackRedirectUrl: window.location.origin
+            });
+        } else {
+            clerkClient.mountSignIn(container, {
+                routing: 'hash',
+                signUpUrl: window.location.origin + '/#/signup',
+                fallbackRedirectUrl: window.location.origin,
+                signUpFallbackRedirectUrl: window.location.origin
+            });
+        }
     }
 }
 
@@ -342,6 +359,21 @@ function showProfileSetupScreen() {
     $navHome.parentElement.classList.add('hidden');
     $navCreate.parentElement.classList.add('hidden');
     $navHistory.parentElement.classList.add('hidden');
+}
+
+function handleRouting() {
+    const hash = window.location.hash;
+    if (hash.startsWith('#/signup')) {
+        showAuthScreen('signup');
+    } else if (hash.startsWith('#/signin')) {
+        showAuthScreen('signin');
+    } else if (hash === '') {
+        if (isAuthEnabled && clerkClient && clerkClient.user) {
+            showGenerator();
+        } else {
+            showHome();
+        }
+    }
 }
 
 async function handleProfileSubmit(event) {
@@ -1153,7 +1185,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     if ($navSignin) {
         $navSignin.addEventListener('click', (e) => {
             e.preventDefault();
-            showAuthScreen();
+            window.location.hash = '#/signin';
+        });
+    }
+    const $navSignup = document.getElementById('nav-signup');
+    if ($navSignup) {
+        $navSignup.addEventListener('click', (e) => {
+            e.preventDefault();
+            window.location.hash = '#/signup';
         });
     }
     if ($heroGetStarted) {
@@ -1162,10 +1201,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (isAuthEnabled && clerkClient && clerkClient.user) {
                 showGenerator();
             } else {
-                showAuthScreen();
+                window.location.hash = '#/signup';
             }
         });
     }
+
+    // Listen to hash changes for routing
+    window.addEventListener('hashchange', handleRouting);
     if ($navSignout) {
         $navSignout.addEventListener('click', (e) => {
             e.preventDefault();
