@@ -356,3 +356,19 @@ def delete_project(user_id: str, project_id: int) -> bool:
         )
         db.commit()
         return cursor.rowcount > 0
+
+
+def count_user_projects(user_id: str) -> int:
+    """Return the total number of projects for a specific user."""
+    db = get_db()
+    is_pg = getattr(g, 'is_postgres', False)
+
+    if is_pg:
+        cursor = db.cursor()
+        cursor.execute('SELECT COUNT(*) as count FROM projects WHERE user_id = %s', (user_id,))
+        row = cursor.fetchone()
+        cursor.close()
+        return row['count'] if row else 0
+    else:
+        row = db.execute('SELECT COUNT(*) as count FROM projects WHERE user_id = ?', (user_id,)).fetchone()
+        return row['count'] if row else 0

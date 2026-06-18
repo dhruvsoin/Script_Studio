@@ -283,6 +283,19 @@ def generate():
     if len(vibes) > 15:
         return jsonify({"error": "Too many vibes selected"}), 400
 
+    # Check script generation limit (Beta limit flag)
+    max_limit_env = os.environ.get("MAX_FREE_LIMIT")
+    if max_limit_env:
+        try:
+            max_limit = int(max_limit_env)
+            script_count = db.count_user_projects(g.user_id)
+            if script_count >= max_limit:
+                return jsonify({
+                    "error": f"Beta limit reached. You can generate a maximum of {max_limit} scripts."
+                }), 403
+        except ValueError:
+            pass
+
     # Separate standard pills and custom vibes
     valid_selected = [v for v in vibes if v in VALID_VIBES]
     custom_selected = [v for v in vibes if v not in VALID_VIBES]
