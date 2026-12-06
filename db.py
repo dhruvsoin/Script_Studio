@@ -1,5 +1,5 @@
 """
-db.py — Database helper module for CreatorOS.
+db.py — Database helper module for Script Studio.
 
 Provides request-scoped database connections (supporting SQLite locally and PostgreSQL 
 in production) and CRUD operations scoped by user_id for multi-tenancy.
@@ -81,6 +81,9 @@ def init_db():
             );
         ''')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_projects_user ON projects (user_id);')
+        # v2 migration: platform + language
+        cursor.execute("ALTER TABLE projects ADD COLUMN IF NOT EXISTS platform VARCHAR(50) NOT NULL DEFAULT 'Instagram Reels'")
+        cursor.execute("ALTER TABLE projects ADD COLUMN IF NOT EXISTS language VARCHAR(50) NOT NULL DEFAULT 'English'")
         
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS profiles (
@@ -115,6 +118,15 @@ def init_db():
             if "duplicate column name" not in str(e).lower():
                 raise e
 
+        # v2 migration: platform + language
+        for col, default in (("platform", "Instagram Reels"), ("language", "English")):
+            try:
+                db.execute(f"ALTER TABLE projects ADD COLUMN {col} TEXT NOT NULL DEFAULT '{default}'")
+                db.commit()
+            except sqlite3.OperationalError as e:
+                if "duplicate column name" not in str(e).lower():
+                    raise e
+
 
 def init_app(app):
     """Register database lifecycle hooks with the Flask app."""
@@ -138,6 +150,8 @@ def save_project(user_id: str, data: dict) -> int:
         data['title'],
         data['raw_script'],
         json.dumps(data['vibes']),
+        data.get('platform', 'Instagram Reels'),
+        data.get('language', 'English'),
         data['hook'],
         data['refined_script'],
         json.dumps(data['shot_list']),
@@ -152,9 +166,9 @@ def save_project(user_id: str, data: dict) -> int:
         cursor = db.cursor()
         cursor.execute(
             '''INSERT INTO projects
-               (user_id, title, raw_script, vibes, hook, refined, shot_list,
+               (user_id, title, raw_script, vibes, platform, language, hook, refined, shot_list,
                 onscreen, dialogue, captions, hashtags, keywords)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id''',
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id''',
             params
         )
         project_id = cursor.fetchone()['id']
@@ -164,13 +178,18 @@ def save_project(user_id: str, data: dict) -> int:
     else:
         cursor = db.execute(
             '''INSERT INTO projects
-               (user_id, title, raw_script, vibes, hook, refined, shot_list,
+               (user_id, title, raw_script, vibes, platform, language, hook, refined, shot_list,
                 onscreen, dialogue, captions, hashtags, keywords)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
             params
         )
         db.commit()
         return cursor.lastrowid
+
+
+def _iso(value):
+    """Return an ISO string for datetimes (Postgres) or pass strings through (SQLite)."""
+    return value.isoformat() if hasattr(value, 'isoformat') else str(value)
 
 
 def get_all_projects(user_id: str) -> list[dict]:
@@ -183,14 +202,14 @@ def get_all_projects(user_id: str) -> list[dict]:
     if is_pg:
         cursor = db.cursor()
         cursor.execute(
-            'SELECT id, title, vibes, created_at FROM projects WHERE user_id = %s ORDER BY created_at DESC',
+            'SELECT id, title, vibes, platform, language, created_at FROM projects WHERE user_id = %s ORDER BY created_at DESC',
             (user_id,)
         )
         rows = cursor.fetchall()
         cursor.close()
     else:
         rows = db.execute(
-            'SELECT id, title, vibes, created_at FROM projects WHERE user_id = ? ORDER BY created_at DESC',
+            'SELECT id, title, vibes, platform, language, created_at FROM projects WHERE user_id = ? ORDER BY created_at DESC',
             (user_id,)
         ).fetchall()
 
@@ -205,7 +224,7 @@ def get_all_projects(user_id: str) -> list[dict]:
                 project['vibes'] = []
         # Convert datetime to ISO string
         if project.get('created_at'):
-            project['created_at'] = project['created_at'].isoformat()
+            project['created_at'] = _iso(project['created_at'])
         projects.append(project)
     return projects
 
@@ -248,7 +267,7 @@ def get_project(user_id: str, project_id: int) -> dict | None:
 
     # Convert datetime to ISO string
     if project.get('created_at'):
-        project['created_at'] = project['created_at'].isoformat()
+        project['created_at'] = _iso(project['created_at'])
 
     return project
 

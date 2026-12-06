@@ -26,4 +26,8 @@ Thumbs.db
 # Markdown exclusion (Only README.md is pushed)
 *.md
 !README.md
+!ROADMAP.md
+!CHANGELOG.md
+!SARVAM_PLAN.md
+!V2_CHANGES.md
 

@@ -1,4 +1,4 @@
-# 🎬 CreatorOS — AI Reel Copilot
+# 🎬 Script Studio (CreatorOS) — AI Reel Copilot
 
 CreatorOS is a local and cloud-ready, AI-powered creator copilot for Instagram Reels, TikToks, and YouTube Shorts. Paste your rough script or idea, pick your vibes, and generate a comprehensive, production-ready creator pack in seconds.
 
@@ -17,6 +17,8 @@ Built with a **premium, dynamic Light & Dark aesthetic**, zero heavy JS framewor
   6. *5-Caption Pack* (highly engaging options)
   7. *Hashtags* (optimized social media tags)
   8. *SEO Keywords* (discoverability keywords)
+- **Platform Selection (v2)**: Tailor the pack to *Instagram Reels*, *TikTok* or *YouTube Shorts*. Each platform injects its own guidance (ideal length, hook style, hashtag mix) into the prompt.
+- **Language Selection (v2)**: Generate everything in English, Hindi (Devanagari), Hinglish, Spanish, French, German, Portuguese, Arabic, Indonesian, Japanese or Korean. JSON keys stay in English; all creative content follows the chosen language. Regeneration keeps the project's platform and language.
 - **Vibe Selector**: Pick up to 8 preset tones (*Funny*, *Lowkey*, *Raw Honest*, *Motivational*, *Aesthetic*, *Sarcastic*, *Soft Girl*, *Unbothered*) or append up to 5 custom text vibes to steer the LLM's creativity.
 - **Creator Onboarding & Profiles**: Input creator names and niches/roles to dynamically customize prompt contexts, tailoring script voice and hashtags to specific niches (e.g. tech, lifestyle).
 - **Multi-Tenant User Isolation**: Built-in authentication and request isolation powered by JWT validation.
@@ -127,6 +129,8 @@ CREATE TABLE IF NOT EXISTS projects (
     title       VARCHAR(255) NOT NULL,
     raw_script  TEXT NOT NULL,
     vibes       TEXT NOT NULL,            -- JSON array format
+    platform    VARCHAR(50) NOT NULL DEFAULT 'Instagram Reels',  -- v2
+    language    VARCHAR(50) NOT NULL DEFAULT 'English',          -- v2
     hook        TEXT,
     refined     TEXT,
     shot_list   TEXT,                     -- JSON format
@@ -155,7 +159,7 @@ CREATE INDEX IF NOT EXISTS idx_projects_user ON projects (user_id);
 |---|---|---|---|---|---|
 | `GET` | `/profile` | — | Display name and creator role | Bearer JWT | 200, 401 |
 | `POST` | `/profile` | `{"full_name", "role"}` | `{"success": true}` | Bearer JWT | 200, 400, 401 |
-| `POST` | `/generate` | `{"script", "vibes"}` | Streaming token segments | Bearer JWT | 200, 400, 401, 429, 502 |
+| `POST` | `/generate` | `{"script", "vibes", "platform"?, "language"?}` | Streaming token segments | Bearer JWT | 200, 400, 401, 429, 502 |
 | `POST` | `/regenerate/<id>`| `{"section"}` | `{"<section>": "<new_val>"}` | Bearer JWT | 200, 400, 401, 404, 429, 500 |
 | `GET` | `/history` | — | User's project card summaries | Bearer JWT | 200, 401 |
 | `GET` | `/project/<id>`| — | Full project details JSON | Bearer JWT | 200, 401, 404 |
@@ -217,3 +221,9 @@ Gunicorn is used to serve the application concurrently.
 ```bash
 gunicorn app:app --workers 2 --timeout 120 --bind 0.0.0.0:$PORT
 ```
+
+---
+
+## 🗺️ What's next
+
+See [ROADMAP.md](ROADMAP.md) for planned improvements and [CHANGELOG.md](CHANGELOG.md) for release history.

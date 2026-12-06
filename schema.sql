@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS projects (
     -- User Input
     raw_script  TEXT NOT NULL,
     vibes       TEXT NOT NULL,          -- JSON array, e.g. '["Funny","Lowkey"]'
+    platform    TEXT NOT NULL DEFAULT 'Instagram Reels',
+    language    TEXT NOT NULL DEFAULT 'English',
 
     -- AI-Generated Output (8 sections)
     hook        TEXT,                   -- 1-2 punchy opening lines

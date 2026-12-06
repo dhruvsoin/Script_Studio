@@ -48,6 +48,10 @@ const $navProfileGreeting = document.getElementById('nav-profile-greeting');
 // Custom Vibes DOM
 const $customVibeInput = document.getElementById('custom-vibe-input');
 
+// Platform + Language (v2)
+const $platformSelect = document.getElementById('platform-select');
+const $languageSelect = document.getElementById('language-select');
+
 
 // ─── API Wrapper ──────────────────────────────────────────────────────────────
 
@@ -579,7 +583,12 @@ async function handleGenerate() {
         const response = await apiFetch('/generate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ script, vibes }),
+            body: JSON.stringify({
+                script,
+                vibes,
+                platform: $platformSelect.value,
+                language: $languageSelect.value,
+            }),
         });
 
         if (!response.ok) {
@@ -946,6 +955,8 @@ async function fetchHistory() {
                 <div class="history-card" id="history-card-${p.id}" data-action="fetch-project" data-id="${p.id}">
                     <div class="history-card-title">${escapeHtml(p.title)}</div>
                     <div class="history-card-vibes">
+                        <span class="history-card-vibe history-card-tag">${escapeHtml(p.platform || 'Instagram Reels')}</span>
+                        <span class="history-card-vibe history-card-tag">${escapeHtml(p.language || 'English')}</span>
                         ${p.vibes.map(v => `<span class="history-card-vibe">${escapeHtml(v)}</span>`).join('')}
                     </div>
                     <div class="history-card-meta">
@@ -1030,6 +1041,8 @@ async function fetchProject(id) {
             <div class="detail-meta">
                 ${formatDate(project.created_at)}
                 <span class="detail-meta-vibes">
+                    <span class="history-card-vibe history-card-tag">${escapeHtml(project.platform || 'Instagram Reels')}</span>
+                    <span class="history-card-vibe history-card-tag">${escapeHtml(project.language || 'English')}</span>
                     ${safeArray(project.vibes).map(v => `<span class="history-card-vibe">${escapeHtml(v)}</span>`).join('')}
                 </span>
             </div>

@@ -91,12 +91,53 @@ VALID_VIBES = {
 
 GROQ_MODEL = "llama-3.3-70b-versatile"
 
+# v2: platform + language selection.
+# Each platform carries guidance that is injected into the prompt.
+PLATFORMS = {
+    "Instagram Reels": (
+        "Instagram Reels. Aim for 15-45 seconds, a visual-first hook in the first 3 seconds, "
+        "and captions that invite saves, shares and comments. Hashtags should mix niche and broad tags."
+    ),
+    "TikTok": (
+        "TikTok. Aim for 15-40 seconds, trend-aware pacing with fast cuts, a pattern-interrupt hook, "
+        "and a conversational, native voice. Captions should be short and searchable; "
+        "hashtags should include a mix of niche tags and one or two broad ones."
+    ),
+    "YouTube Shorts": (
+        "YouTube Shorts. Aim for under 60 seconds, a clear promise in the first 2 seconds, "
+        "a loop-friendly ending, and search-friendly captions (they work like titles). "
+        "Include #Shorts among the hashtags."
+    ),
+}
+DEFAULT_PLATFORM = "Instagram Reels"
 
-def get_system_prompt(role: str) -> str:
-    """Return the system prompt customized with the user's role."""
+# Language -> extra instruction. Keys of the JSON stay in English regardless.
+LANGUAGES = {
+    "English": "English",
+    "Hindi": "Hindi written in Devanagari script",
+    "Hinglish": "Hinglish: Hindi mixed with English, written in Roman (Latin) script, the way young Indian creators talk",
+    "Spanish": "Spanish",
+    "French": "French",
+    "German": "German",
+    "Portuguese": "Portuguese (Brazilian)",
+    "Arabic": "Arabic",
+    "Indonesian": "Indonesian",
+    "Japanese": "Japanese",
+    "Korean": "Korean",
+}
+DEFAULT_LANGUAGE = "English"
+
+
+def get_system_prompt(role: str, platform: str = DEFAULT_PLATFORM, language: str = DEFAULT_LANGUAGE) -> str:
+    """Return the system prompt customized with the user's role, target platform and language."""
+    platform_guide = PLATFORMS.get(platform, PLATFORMS[DEFAULT_PLATFORM])
+    language_guide = LANGUAGES.get(language, LANGUAGES[DEFAULT_LANGUAGE])
     return f"""You are Script Studio, an expert {role} content strategist and scriptwriter.
 
-The user will give you a rough script or idea for a short-form video (Instagram Reel, TikTok, YouTube Short). Your job is to transform it into a complete, production-ready creator pack.
+The user will give you a rough script or idea for a short-form video. Your job is to transform it into a complete, production-ready creator pack.
+
+Target platform: {platform_guide}
+Output language: write ALL creative content (hook, script, shot directions, on-screen text, delivery notes, captions, hashtags, keywords) in {language_guide}. The JSON keys themselves must stay exactly as listed below, in English. If the user's rough script is in another language, translate and adapt it rather than copying it.
 
 You MUST respond with a single JSON object containing exactly these keys:
 
@@ -270,6 +311,13 @@ def generate():
 
     script = data.get('script', '').strip()
     vibes = data.get('vibes', [])
+    platform = data.get('platform') or DEFAULT_PLATFORM
+    language = data.get('language') or DEFAULT_LANGUAGE
+
+    if platform not in PLATFORMS:
+        return jsonify({"error": "Unsupported platform"}), 400
+    if language not in LANGUAGES:
+        return jsonify({"error": "Unsupported language"}), 400
 
     if not script:
         return jsonify({"error": "Script is required and must be a non-empty string"}), 400
@@ -282,6 +330,10 @@ def generate():
 
     if len(vibes) > 15:
         return jsonify({"error": "Too many vibes selected"}), 400
+
+    # Every vibe must be a string (also keeps the set lookup below from raising on lists/dicts)
+    if not all(isinstance(v, str) for v in vibes):
+        return jsonify({"error": "Vibes must be text"}), 400
 
     # Check script generation limit (Beta limit flag)
     max_limit_env = os.environ.get("MAX_FREE_LIMIT")
@@ -302,7 +354,7 @@ def generate():
 
     # Validate custom vibes
     for v in custom_selected:
-        if not isinstance(v, str) or len(v.strip()) == 0 or len(v) > 50:
+        if len(v.strip()) == 0 or len(v) > 50:
             return jsonify({"error": "Custom vibes must be text under 50 characters each"}), 400
     if len(custom_selected) > 5:
         return jsonify({"error": "Too many custom vibes (max 5)"}), 400
@@ -314,7 +366,7 @@ def generate():
     # ── Build prompts ─────────────────────────────────────────────────────
     vibe_string = " + ".join(vibes)
     user_prompt = f"Write in a blended tone of: {vibe_string}.\n\nHere is the rough script/idea:\n---\n{script}\n---"
-    system_prompt = get_system_prompt(user_role)
+    system_prompt = get_system_prompt(user_role, platform, language)
 
     # ── Streaming completion generator ────────────────────────────────────
     def generate_chunks(user_id_val):
@@ -346,6 +398,8 @@ def generate():
                     "title": parsed["title"],
                     "raw_script": script,
                     "vibes": vibes,
+                    "platform": platform,
+                    "language": language,
                     "hook": parsed["hook"],
                     "refined_script": parsed["refined_script"],
                     "shot_list": parsed["shot_list"],
@@ -406,8 +460,15 @@ def regenerate(project_id):
     user_role = profile["role"] if profile else "Content Creator"
 
     # Define prompts for single section rewrite
-    regen_system_prompt = f"""You are CreatorOS, an expert {user_role} content strategist.
+    platform = project.get('platform') or DEFAULT_PLATFORM
+    language = project.get('language') or DEFAULT_LANGUAGE
+    platform_guide = PLATFORMS.get(platform, PLATFORMS[DEFAULT_PLATFORM])
+    language_guide = LANGUAGES.get(language, LANGUAGES[DEFAULT_LANGUAGE])
+
+    regen_system_prompt = f"""You are Script Studio, an expert {user_role} content strategist.
 Your job is to regenerate ONLY the "{section}" section of a creator pack based on the original rough script and current project details.
+Target platform: {platform_guide}
+Write the new content in {language_guide}. The JSON key stays in English.
 
 You MUST respond with a single JSON object containing exactly one key: "{section}".
 
@@ -420,7 +481,7 @@ The response must be valid JSON. No markdown, no extra explanation."""
 ---
 
 Current Creator Pack Details:
-{json.dumps(project)}
+{json.dumps({k: v for k, v in project.items() if k not in ("user_id", "id", "created_at")}, ensure_ascii=False)}
 
 Please regenerate only the "{section}" section and return it in JSON format."""
 

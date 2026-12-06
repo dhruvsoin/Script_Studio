@@ -1472,3 +1472,25 @@ h1, h2, h3 {
     }
 }
 
+
+
+/* ─── v2: Platform + Language selectors ───────────────────────────────────── */
+.options-row {
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin: 1.25rem 0 0.5rem;
+}
+.option-field {
+    flex: 1 1 200px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.option-label {
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+}
+.history-card-tag { opacity: 0.75; font-style: italic; }
