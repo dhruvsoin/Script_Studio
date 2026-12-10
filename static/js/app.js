@@ -301,7 +301,12 @@ function showHome() {
     // Show navigation options
     $navHome.parentElement.classList.remove('hidden');
     
-    if (isAuthEnabled && clerkClient && clerkClient.user) {
+    if (!isAuthEnabled) {
+        $navCreate.parentElement.classList.remove('hidden');
+        $navHistory.parentElement.classList.remove('hidden');
+        $navSignoutWrapper.classList.add('hidden');
+        $navSigninWrapper.classList.add('hidden');
+    } else if (clerkClient && clerkClient.user) {
         $navCreate.parentElement.classList.remove('hidden');
         $navHistory.parentElement.classList.remove('hidden');
         $navSignoutWrapper.classList.remove('hidden');
@@ -512,30 +517,57 @@ function parsePartialJSON(jsonString) {
     let str = jsonString.trim();
     if (!str.startsWith('{')) return null;
 
-    // Clean up trailing commas before closing symbols
-    str = str.replace(/,\s*([}\]])/g, '$1');
-
-    // Balance double quotes (close any unclosed strings)
-    let quoteCount = 0;
-    for (let i = 0; i < str.length; i++) {
-        if (str[i] === '"' && (i === 0 || str[i - 1] !== '\\')) {
-            quoteCount++;
-        }
-    }
-    if (quoteCount % 2 !== 0) {
-        str += '"';
+    // Fast path for complete valid JSON
+    try {
+        return JSON.parse(str);
+    } catch (e) {
+        // Fall through to partial JSON recovery
     }
 
-    // Balance open brackets and braces
-    let openBrackets = [];
+    // Track string state so brackets inside strings are ignored
+    let inString = false;
+    let escaped = false;
+    const openBrackets = [];
+
     for (let i = 0; i < str.length; i++) {
         const char = str[i];
-        if (char === '{' || char === '[') {
-            openBrackets.push(char);
-        } else if (char === '}' || char === ']') {
-            openBrackets.pop();
+        if (escaped) {
+            escaped = false;
+            continue;
+        }
+        if (char === '\\' && inString) {
+            escaped = true;
+            continue;
+        }
+        if (char === '"') {
+            inString = !inString;
+            continue;
+        }
+        if (!inString) {
+            if (char === '{' || char === '[') {
+                openBrackets.push(char);
+            } else if (char === '}' || char === ']') {
+                openBrackets.pop();
+            }
         }
     }
+
+    // Drop trailing backslash inside an unclosed string before closing quote
+    if (inString) {
+        if (escaped) {
+            str = str.slice(0, -1);
+        }
+        str += '"';
+    } else {
+        // Remove dangling trailing comma or colon outside strings
+        str = str.replace(/,\s*$/, '');
+        if (/:\s*$/.test(str)) {
+            str += 'null';
+        }
+    }
+
+    // Clean up trailing commas before closing symbols
+    str = str.replace(/,\s*([}\]])/g, '$1');
 
     while (openBrackets.length > 0) {
         const lastOpen = openBrackets.pop();
@@ -592,9 +624,9 @@ async function handleGenerate() {
         });
 
         if (!response.ok) {
-            const data = await response.json();
-            showError(data.error || 'Something went wrong. Please try again.');
-            setLoading(false);
+            const data = await response.json().catch(() => ({}));
+            showError(data.error || `Request failed (${response.status}). Please try again.`);
+            $outputArea.classList.remove('visible');
             return;
         }
 
@@ -603,12 +635,21 @@ async function handleGenerate() {
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
         let finalProjectId = null;
+        let hasRendered = false;
+        let streamError = null;
 
         while (true) {
             const { value, done } = await reader.read();
             if (done) break;
 
             buffer += decoder.decode(value, { stream: true });
+
+            // Detect backend mid-stream error sentinel
+            const errorIndex = buffer.indexOf('__ERROR__:');
+            if (errorIndex !== -1) {
+                streamError = buffer.substring(errorIndex + 10).trim() || 'Generation failed. Please try again.';
+                break;
+            }
 
             // Detect database auto-save ID suffix
             const separatorIndex = buffer.indexOf('\n__PROJECT_ID__:');
@@ -625,7 +666,22 @@ async function handleGenerate() {
             const parsed = parsePartialJSON(jsonString);
             if (parsed) {
                 renderPartialOutput(parsed, finalProjectId);
+                hasRendered = true;
             }
+        }
+
+        if (streamError) {
+            showError(streamError);
+            if (!hasRendered) {
+                $outputArea.classList.remove('visible');
+            }
+            return;
+        }
+
+        if (!hasRendered) {
+            showError('No content was generated. Please try again.');
+            $outputArea.classList.remove('visible');
+            return;
         }
 
         // Clean up input fields
@@ -637,33 +693,44 @@ async function handleGenerate() {
         }, 100);
 
     } catch (err) {
-        showError('Connection error — check your network and try again.');
+        if (!document.querySelector('#output-area .output-section')) {
+            $outputArea.classList.remove('visible');
+        }
+        const msg = err && err.message && err.message.includes('Session expired')
+            ? err.message
+            : 'Connection error — check your network and try again.';
+        showError(msg);
     } finally {
         setLoading(false);
     }
 }
 
+let errorTimer = null;
+
 function setLoading(on) {
     isGenerating = on;
-    $generateBtn.disabled = on;
-    $generateBtn.innerHTML = on ? '<span>Generating... ✨</span>' : '<span>Generate Creator Pack ✨</span>';
+    $generateBtn.innerHTML = on ? '<span>Generating... ✨</span>' : '<span>Generate Creator Pack →</span>';
     $scriptInput.readOnly = on;
     $customVibeInput.readOnly = on;
 
     if (on) {
+        $generateBtn.disabled = true;
         $loadingBar.classList.add('active');
     } else {
         $loadingBar.classList.remove('active');
+        updateGenerateButton();
     }
 }
 
 function showError(message) {
     $errorMsg.textContent = message;
     $errorMsg.classList.add('visible');
-    setTimeout(hideError, 5000);
+    clearTimeout(errorTimer);
+    errorTimer = setTimeout(hideError, 6000);
 }
 
 function hideError() {
+    clearTimeout(errorTimer);
     $errorMsg.classList.remove('visible');
 }
 
@@ -1211,7 +1278,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if ($heroGetStarted) {
         $heroGetStarted.addEventListener('click', (e) => {
             e.preventDefault();
-            if (isAuthEnabled && clerkClient && clerkClient.user) {
+            if (!isAuthEnabled || (clerkClient && clerkClient.user)) {
                 showGenerator();
             } else {
                 window.location.hash = '#/signup';
@@ -1238,7 +1305,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         $customVibeInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                addCustomVibe();
+                if (!$generateBtn.disabled) {
+                    handleGenerate();
+                }
             }
         });
         $customVibeInput.addEventListener('input', () => updateGenerateButton());

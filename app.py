@@ -38,6 +38,31 @@ db.init_app(app)
 groq_client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
 
 
+def _create_chat_completion(messages, max_tokens: int, stream: bool = False):
+    """Call Groq chat completions with automatic fallback if primary model is unavailable or rate-limited."""
+    models_to_try = [GROQ_MODEL]
+    if GROQ_FALLBACK_MODEL and GROQ_FALLBACK_MODEL != GROQ_MODEL:
+        models_to_try.append(GROQ_FALLBACK_MODEL)
+
+    last_err = None
+    for idx, model_name in enumerate(models_to_try):
+        try:
+            return groq_client.chat.completions.create(
+                model=model_name,
+                messages=messages,
+                response_format={"type": "json_object"},
+                temperature=0.8,
+                max_tokens=max_tokens,
+                stream=stream,
+            )
+        except Exception as err:
+            last_err = err
+            if idx < len(models_to_try) - 1:
+                print(f"Groq model {model_name} failed ({err}), retrying with {models_to_try[idx + 1]}")
+                continue
+            raise last_err
+
+
 # ─── Rate Limiting ────────────────────────────────────────────────────────────
 
 def get_rate_limit_key():
@@ -53,6 +78,12 @@ limiter = Limiter(
     default_limits=["120 per minute"],
     storage_uri="memory://",
 )
+
+
+@app.errorhandler(429)
+def handle_rate_limit(e):
+    """Return JSON instead of default HTML on rate limit exceeded."""
+    return jsonify({"error": "Too many requests. Please wait a minute and try again."}), 429
 
 
 # ─── Security Headers ─────────────────────────────────────────────────────────
@@ -89,7 +120,8 @@ VALID_VIBES = {
     "Aesthetic", "Sarcastic", "Soft Girl", "Unbothered"
 }
 
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_FALLBACK_MODEL = os.environ.get("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
 
 # v2: platform + language selection.
 # Each platform carries guidance that is injected into the prompt.
@@ -309,7 +341,7 @@ def generate():
     if data is None:
         return jsonify({"error": "Invalid JSON body"}), 400
 
-    script = data.get('script', '').strip()
+    script = (data.get('script') or '').strip() if isinstance(data.get('script'), str) else ''
     vibes = data.get('vibes', [])
     platform = data.get('platform') or DEFAULT_PLATFORM
     language = data.get('language') or DEFAULT_LANGUAGE
@@ -372,19 +404,18 @@ def generate():
     def generate_chunks(user_id_val):
         accumulated = []
         try:
-            completion = groq_client.chat.completions.create(
-                model=GROQ_MODEL,
+            completion = _create_chat_completion(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                response_format={"type": "json_object"},
-                temperature=0.8,
                 max_tokens=4096,
-                stream=True
+                stream=True,
             )
 
             for chunk in completion:
+                if not chunk.choices:
+                    continue
                 content = chunk.choices[0].delta.content
                 if content:
                     accumulated.append(content)
@@ -395,19 +426,19 @@ def generate():
             try:
                 parsed = json.loads(full_text)
                 project_data = {
-                    "title": parsed["title"],
+                    "title": parsed.get("title") or "Untitled Pack",
                     "raw_script": script,
                     "vibes": vibes,
                     "platform": platform,
                     "language": language,
-                    "hook": parsed["hook"],
-                    "refined_script": parsed["refined_script"],
-                    "shot_list": parsed["shot_list"],
-                    "onscreen_text": parsed["onscreen_text"],
-                    "dialogue_notes": parsed["dialogue_notes"],
-                    "captions": parsed["captions"],
-                    "hashtags": parsed["hashtags"],
-                    "keywords": parsed["keywords"],
+                    "hook": parsed.get("hook", ""),
+                    "refined_script": parsed.get("refined_script", ""),
+                    "shot_list": parsed.get("shot_list", []),
+                    "onscreen_text": parsed.get("onscreen_text", []),
+                    "dialogue_notes": parsed.get("dialogue_notes", []),
+                    "captions": parsed.get("captions", []),
+                    "hashtags": parsed.get("hashtags", []),
+                    "keywords": parsed.get("keywords", []),
                 }
                 project_id = db.save_project(user_id_val, project_data)
                 # Yield project ID at the end of the text stream for client parsing
@@ -418,10 +449,12 @@ def generate():
         except Exception as e:
             # Emit error sentinel so the frontend can surface a clean failure message
             print(f"Error in Groq completions stream: {e}")
-            yield f"\n__ERROR__:Generation failed. Please try again in a moment."
+            yield "\n__ERROR__:Generation failed. Please try again in a moment."
 
-    # Return stream context
-    return Response(stream_with_context(generate_chunks(g.user_id)), mimetype='text/plain')
+    # Return stream context (disable proxy buffering for real-time streaming)
+    response = Response(stream_with_context(generate_chunks(g.user_id)), mimetype='text/plain')
+    response.headers['X-Accel-Buffering'] = 'no'
+    return response
 
 
 @app.route('/regenerate/<int:project_id>', methods=['POST'])
@@ -486,15 +519,13 @@ Current Creator Pack Details:
 Please regenerate only the "{section}" section and return it in JSON format."""
 
     try:
-        completion = groq_client.chat.completions.create(
-            model=GROQ_MODEL,
+        completion = _create_chat_completion(
             messages=[
                 {"role": "system", "content": regen_system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            response_format={"type": "json_object"},
-            temperature=0.8,
             max_tokens=2048,
+            stream=False,
         )
 
         response_text = completion.choices[0].message.content
