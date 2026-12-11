@@ -4,6 +4,9 @@ CreatorOS is a local and cloud-ready, AI-powered creator copilot for Instagram R
 
 Built with a **premium, dynamic Light & Dark aesthetic**, zero heavy JS frameworks, and lightning-fast Groq LPU inference.
 
+**Live App / Demo:** [https://script-studio-g1fj.onrender.com](https://script-studio-g1fj.onrender.com)  
+*(Hosted on Render free tier — first load after inactivity may take ~30 seconds to wake up.)*
+
 ---
 
 ## ✨ Features
@@ -58,7 +61,7 @@ graph TD
         Handlers --> DBConnector[db.py Connector]
     end
 
-    GroqSDK -->|4. LPU Chat Stream| Groq[⚡ Groq Cloud Llama 3.3]
+    GroqSDK -->|4. LPU Chat Stream| Groq[⚡ Groq Cloud LLM]
     DBConnector -->|5. SQL Query| CloudDB[(🐘 Neon PostgreSQL)]
     DBConnector -->|5. Local SQL| LocalDB[(📁 SQLite WAL Mode)]
 ```
